@@ -149,6 +149,24 @@ class Limits(unittest.TestCase):
         self.assertIn("100.0%", bf.format_progress(last))
 
 
+class Report(unittest.TestCase):
+    def test_layout_and_markers(self):
+        cols = Subset.colors[:5]
+        rep = bf.report(cols, "pd", rank=3).splitlines()
+        self.assertIn("[ 3 ]", rep[0])
+        self.assertIn("protanopia", rep[0])
+        self.assertIn("(normal)", rep[0])
+        self.assertEqual(sum(1 for line in rep if " vs. " in line), 10)
+        res = bf.search_subset(cols, 5, "pd", workers=1)[0]
+        lowest = [line for line in rep if line.lstrip().startswith("pairs")][0]
+        self.assertIn(f"{res.minimum:.6f}", lowest)
+        first_pair = [line for line in rep if " vs. " in line][0]
+        self.assertIn("#", first_pair)  # the weakest pair holds the overall minimum
+        np.testing.assert_array_equal(bf.cvd.vision_srgb8(cols, "normal"), cols)
+        g = bf.cvd.vision_srgb8(cols, "achromatopsia")
+        self.assertTrue((g[:, 0] == g[:, 1]).all() and (g[:, 1] == g[:, 2]).all())
+
+
 class CommandLine(unittest.TestCase):
     def test_png_palette_is_read_as_its_colours(self):
         import os  # noqa: PLC0415
@@ -183,7 +201,16 @@ class CommandLine(unittest.TestCase):
             self.assertNotIn("normal", lines[0])
             ref = bf.search_subset(Subset.colors[:12], 3, "pd", ratio=0.9, workers=1)
             self.assertEqual(len(lines) - 1, len(ref))
-            self.assertEqual(len(os.listdir(os.path.join(d, "pals"))), 3 * len(ref))
+            files = os.listdir(os.path.join(d, "pals"))
+            # .pal, .hex, .png, .txt and one PNG per non-normal vision
+            self.assertEqual(len(files), 8 * len(ref))
+            self.assertIn("0001-achromatopsia.png", files)
+            self.assertIn("0001-tritanopia.png", files)
+            with open(os.path.join(d, "pals", "0001.txt"), encoding="utf-8") as f:
+                rep = f.read()
+            self.assertIn("(normal)", rep)
+            self.assertIn("(tritanopia)", rep)
+            self.assertIn(f"{ref[0].minimum:.6f}", rep)
 
 
 if __name__ == "__main__":

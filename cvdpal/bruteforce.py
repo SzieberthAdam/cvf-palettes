@@ -61,6 +61,7 @@ __all__ = [
     "palette_key",
     "search_subset",
     "search_product",
+    "report",
 ]
 
 # One-letter codes for the visions, e.g. "pda" = protanopia, deuteranopia, achromatopsia.
@@ -922,6 +923,66 @@ def format_results(results, visions) -> str:
     return "\n".join(lines) + "\n"
 
 
+def report(colors, optimised, rank: int = 1, **sim) -> str:
+    """Text report of one palette in the layout of the old ``sortall.py``.
+
+    All five visions are shown; those not in ``optimised`` are put in
+    parentheses and take no part in the per-pair minima.  The first table
+    gives the colours as seen in each vision (8-bit, clipped), the second
+    every colour pair, weakest first, with its dE2000 in each vision.
+    Columns go from the weakest vision to the strongest, optimised ones
+    first.  Markers: ``*`` the pair's minimum over the optimised visions,
+    ``§`` the vision's minimum over the pairs, ``#`` both.
+    """
+    colors = np.asarray(colors, dtype=np.uint8).reshape(-1, 3)
+    optimised = parse_visions(optimised)
+    allv = cvd.VISIONS
+    labs = vision_labs(colors, allv, **sim)  # (V, n, 3)
+    nc = len(colors)
+    i, j = _pair_index(nc)
+    de = color.delta_e_2000(labs[:, i], labs[:, j]).T  # (pairs, V)
+    opt = np.array([v in optimised for v in allv])
+    vmin = de.min(axis=0)
+    order = sorted(range(len(allv)), key=lambda v: (not opt[v], vmin[v]))
+    pmin = de[:, opt].min(axis=1)
+    porder = np.argsort(pmin, kind="stable")
+
+    names = [allv[v] if opt[v] else f"({allv[v]})" for v in order]
+    rows = [f"C{a + 1} vs. C{b + 1}" for a, b in zip(i, j)]
+    rw = max(len(r) for r in rows)
+    cw = max(12, max(len(nm) for nm in names))
+    sep = "   "
+    val = lambda x: f"{x:>{cw}.6f}"  # noqa: E731
+    pad = " " * rw + "   "
+    tol = 5e-7
+
+    head = sep.join(f"{nm:^{cw}}" for nm in names)
+    rule = sep.join("=" * cw for _ in names)
+    lines = [f"{f'[ {rank} ]':^{rw}}   " + " " * (cw - 7) + "color" + sep
+             + head.replace(f"{'normal':^{cw}}", f"{'* normal *':^{cw}}"),
+             pad + " " * (cw - 7) + "=====" + sep + rule]
+    views = {v: cvd.vision_srgb8(colors, allv[v]) for v in order}
+    for c in range(nc):
+        hexes = sep.join(f"{'#%02x%02x%02x' % tuple(int(x) for x in views[v][c]):^{cw}}" for v in order)
+        lines.append(pad + " " * (cw - 7) + f"{'C' + str(c + 1):^5}" + sep + hexes)
+    lines += ["",
+              pad + " " * (cw - 2) + sep + head,
+              pad + " " * (cw - 2) + sep + rule,
+              f"{'pairs':^{rw}}   " + f"{'lowest':>{cw - 2}}" + " --"
+              + " --".join(val(vmin[v]) for v in order),
+              "=" * rw + "   " + f"{'    | ':>{cw - 2}}" + sep + sep.join("-" * cw for _ in order)]
+    for r in porder:
+        cells = []
+        for v in order:
+            s = val(de[r, v])
+            at_v = abs(de[r, v] - vmin[v]) < tol
+            at_p = opt[v] and abs(de[r, v] - pmin[r]) < tol
+            mark = "#" if at_v and at_p else "§" if at_v else "*" if at_p else None
+            cells.append(mark + s[1:] if mark else s)
+        lines.append(f"{rows[r]:<{rw}} | " + f"{pmin[r]:>{cw - 2}.6f}" + sep + sep.join(cells))
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None) -> int:
     """Exhaustive max-min palette search."""
     import argparse  # noqa: PLC0415
@@ -957,7 +1018,8 @@ def main(argv=None) -> int:
                        help="clip CVD simulations to the sRGB gamut")
         p.add_argument("-o", "--out", help="write the result table to this file")
         p.add_argument("-pd", "--palettes", dest="palette_dir", metavar="DIR",
-                       help="also write each result as DIR/NNNN.pal/.hex/.png")
+                       help="also write each result as DIR/NNNN.pal/.hex/.png, a report "
+                            "DIR/NNNN.txt and the palette in each vision, DIR/NNNN-VISION.png")
     args = ap.parse_args(argv)
     args.mode = {"s": "subset", "p": "product"}.get(args.mode, args.mode)
     try:
@@ -992,6 +1054,11 @@ def main(argv=None) -> int:
             io.write_pal(stem.with_suffix(".pal"), x.colors)
             io.write_hex(stem.with_suffix(".hex"), x.colors)
             io.write_png(stem.with_suffix(".png"), x.colors, scale=32)
+            stem.with_suffix(".txt").write_text(report(x.colors, visions, r, clip=args.clip),
+                                                encoding="utf-8", newline="\n")
+            for v in cvd.VISIONS:
+                if v != "normal":
+                    io.write_png(d / f"{stem.name}-{v}.png", cvd.vision_srgb8(x.colors, v), scale=32)
     print(f"{len(res)} palettes", file=sys.stderr)
     return 0
 

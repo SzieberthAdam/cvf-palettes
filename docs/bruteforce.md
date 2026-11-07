@@ -150,11 +150,42 @@ python -m cvdpal.bruteforce p a.hex b.hex c.hex -vi nd -pd results/
 | `-mr` | `--max-results` | stop with an error above this many results (default 100,000) |
 | `-c` | `--clip` | clip CVD simulations to the sRGB gamut |
 | `-o` | `--out` | write the result table to this file instead of the screen |
-| `-pd` | `--palettes` | also write each result as `DIR/NNNN.pal`, `.hex` and `.png` |
+| `-pd` | `--palettes` | also write each result as `DIR/NNNN.pal`, `.hex`, `.png`, a report `.txt`, and one PNG per vision |
 
 Palettes are read from `.pal`, `.hex` or `.png` files.
 Each file is reduced to its distinct colours, in the order they first appear (row by row in a PNG).
 So an enlarged PNG palette, such as one written with `-pd`, counts as its few colours, not as its pixels.
+
+### Palette files and reports
+
+With `-pd DIR`, each result is written as:
+
+- `NNNN.pal`, `NNNN.hex` and `NNNN.png`: the palette;
+- `NNNN-protanopia.png`, `NNNN-deuteranopia.png`, `NNNN-tritanopia.png` and `NNNN-achromatopsia.png`: the palette as seen in each colour vision deficiency, also for the visions left out of the search;
+- `NNNN.txt`: a report in the layout of the old project (`sortall.py`).
+
+The per-vision PNGs show the simulations clipped to the sRGB gamut and rounded to 8 bits, so they can be displayed.
+
+The report has two tables:
+
+1. The colours `C1`, `C2`, … as seen in each vision, as hex codes.
+2. Every colour pair, weakest first, with its CIEDE2000 difference in each vision.
+   The column left of `|` is the pair's minimum over the optimised visions; the `lowest` row holds each vision's minimum.
+
+All five visions are shown.
+The columns go from the weakest vision to the strongest, the optimised ones first.
+The visions left out of the search are in parentheses, and they take no part in the pair minima.
+The original colours are in the `* normal *` column.
+
+Markers before a value:
+
+| Marker | Meaning |
+|---|---|
+| `*` | the pair's minimum over the optimised visions |
+| `§` | the vision's minimum over all pairs |
+| `#` | both |
+
+`bruteforce.report(colors, visions, rank)` returns the same text from Python.
 
 ## Verification
 

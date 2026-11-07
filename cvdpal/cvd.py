@@ -194,6 +194,21 @@ def vision_lab(rgb, vision: str, clip: bool = False, dtype=np.float64):
     return simulate_lab(rgb, vision, clip=clip, dtype=dtype)
 
 
+def vision_srgb8(rgb, vision: str):
+    """8-bit sRGB of a colour as seen with ``vision``, for display.
+
+    CVD simulations are clipped to the gamut; ``achromatopsia`` is the grey
+    from ``gray``.
+    """
+    rgb = np.asarray(rgb, dtype=np.uint8)
+    if vision == "normal":
+        return rgb.copy()
+    if vision == "achromatopsia":
+        g = np.asarray(gray.srgb_to_gray(rgb), dtype=np.uint8)
+        return np.repeat(g[..., None], 3, axis=-1)
+    return simulate_srgb8(rgb, vision)
+
+
 def main(argv=None) -> int:
     """Export the simulations as level-16 Hald CLUT PNGs."""
     import argparse  # noqa: PLC0415
