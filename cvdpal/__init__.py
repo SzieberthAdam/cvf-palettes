@@ -1,0 +1,12 @@
+"""cvdpal: colour palettes that stay distinguishable for every colour vision.
+
+Modules:
+
+* ``color``: sRGB, CIELAB and CIEDE2000 math (NumPy API, GPU-ready).
+* ``gray``: closed-form colour to grey conversion.
+* ``grayscale``: exact GRAYSCALE palette generator.
+* ``io``: JASC-PAL, HEX and PNG palette files.
+* ``haldclut``: Hald CLUT export and import for external tools.
+"""
+
+__version__ = "0.1.0"
