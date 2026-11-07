@@ -194,22 +194,40 @@ class CommandLine(unittest.TestCase):
             out = os.path.join(d, "out.txt")
             with contextlib.redirect_stderr(_io.StringIO()):
                 bf.main(["s", pal, "3", "-vi", "npd", "-ex", "n", "-r", "0.9", "-w", "1",
-                         "-o", out, "-pd", os.path.join(d, "pals"), "-mr", "1000"])
+                         "-o", out, "-pd", os.path.join(d, "pals"), "-mr", "1000", "-t", "0",
+                         "-sh", "nat"])
             with open(out, encoding="utf-8") as f:
                 lines = f.read().splitlines()
             self.assertIn("protanop", lines[0])
             self.assertNotIn("normal", lines[0])
+            # Default: the best 10, and only normal vision besides the optimised ones.
+            pals2 = os.path.join(d, "pals2")
+            with contextlib.redirect_stderr(_io.StringIO()):
+                bf.main(["s", pal, "3", "-vi", "pd", "-r", "0.5", "-w", "1", "-o", out, "-pd", pals2])
+            with open(out, encoding="utf-8") as f:
+                self.assertEqual(len(f.read().splitlines()) - 1, 10)
+            files = os.listdir(pals2)
+            # .pal .hex .png .txt, and a subdirectory per shown deficiency
+            self.assertEqual(sorted(f for f in files if "." not in f), ["deuteranopia", "protanopia"])
+            self.assertEqual(len(files), 10 * 4 + 2)
+            self.assertEqual(len(os.listdir(os.path.join(pals2, "protanopia"))), 10)
+            self.assertTrue(os.path.exists(os.path.join(pals2, "deuteranopia", "0001.png")))
+            with open(os.path.join(pals2, "0001.txt"), encoding="utf-8") as f:
+                rep2 = f.read()
+            self.assertIn("(normal)", rep2)
+            self.assertNotIn("tritanopia", rep2)
             ref = bf.search_subset(Subset.colors[:12], 3, "pd", ratio=0.9, workers=1)
             self.assertEqual(len(lines) - 1, len(ref))
             files = os.listdir(os.path.join(d, "pals"))
-            # .pal, .hex, .png, .txt and one PNG per non-normal vision
-            self.assertEqual(len(files), 8 * len(ref))
-            self.assertIn("0001-achromatopsia.png", files)
-            self.assertIn("0001-tritanopia.png", files)
+            # .pal, .hex, .png, .txt, and a subdirectory per non-normal vision
+            self.assertEqual(len(files), 4 * len(ref) + 4)
+            for v in ("protanopia", "deuteranopia", "tritanopia", "achromatopsia"):
+                self.assertTrue(os.path.exists(os.path.join(d, "pals", v, "0001.png")))
             with open(os.path.join(d, "pals", "0001.txt"), encoding="utf-8") as f:
                 rep = f.read()
             self.assertIn("(normal)", rep)
             self.assertIn("(tritanopia)", rep)
+            self.assertIn("(achromatopsia)", rep)
             self.assertIn(f"{ref[0].minimum:.6f}", rep)
 
 

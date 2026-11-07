@@ -923,11 +923,12 @@ def format_results(results, visions) -> str:
     return "\n".join(lines) + "\n"
 
 
-def report(colors, optimised, rank: int = 1, **sim) -> str:
+def report(colors, optimised, rank: int = 1, show=("normal",), **sim) -> str:
     """Text report of one palette in the layout of the old ``sortall.py``.
 
-    All five visions are shown; those not in ``optimised`` are put in
-    parentheses and take no part in the per-pair minima.  The first table
+    The visions in ``optimised`` are shown, and also those in ``show``
+    (names or letter codes); the latter are put in parentheses and take no
+    part in the per-pair minima.  The first table
     gives the colours as seen in each vision (8-bit, clipped), the second
     every colour pair, weakest first, with its dE2000 in each vision.
     Columns go from the weakest vision to the strongest, optimised ones
@@ -936,7 +937,8 @@ def report(colors, optimised, rank: int = 1, **sim) -> str:
     """
     colors = np.asarray(colors, dtype=np.uint8).reshape(-1, 3)
     optimised = parse_visions(optimised)
-    allv = cvd.VISIONS
+    show = parse_visions(show) if show else ()
+    allv = tuple(v for v in cvd.VISIONS if v in optimised or v in show)
     labs = vision_labs(colors, allv, **sim)  # (V, n, 3)
     nc = len(colors)
     i, j = _pair_index(nc)
@@ -1014,21 +1016,30 @@ def main(argv=None) -> int:
         p.add_argument("-mr", "--max-results", "--max_results", dest="max_results", type=int,
                        default=100_000, help="stop with an error above this many results "
                                              "(default 100000)")
+        p.add_argument("-sh", "--show", nargs="+", default=["n"], metavar="V",
+                       help="visions to show in the reports and images besides the optimised "
+                            "ones, names or letters (default: n)")
+        p.add_argument("-t", "--top", type=int, default=10,
+                       help="output only the best this many palettes, 0 for all (default 10)")
         p.add_argument("-c", "--clip", action="store_true",
                        help="clip CVD simulations to the sRGB gamut")
         p.add_argument("-o", "--out", help="write the result table to this file")
         p.add_argument("-pd", "--palettes", dest="palette_dir", metavar="DIR",
                        help="also write each result as DIR/NNNN.pal/.hex/.png, a report "
-                            "DIR/NNNN.txt and the palette in each vision, DIR/NNNN-VISION.png")
+                            "DIR/NNNN.txt and the palette in each shown colour vision "
+                            "deficiency, DIR/VISION/NNNN.png")
     args = ap.parse_args(argv)
     args.mode = {"s": "subset", "p": "product"}.get(args.mode, args.mode)
     try:
         excluded = set(parse_visions(args.exclude)) if args.exclude else set()
         visions = [v for v in parse_visions(args.visions) if v not in excluded]
+        shown = [v for v in cvd.VISIONS if v in visions or v in parse_visions(args.show)]
     except ValueError as e:
         ap.error(str(e))
     if not visions:
         ap.error("no vision left to optimise for")
+    if args.top < 0:
+        ap.error("--top must be 0 or more")
     common = dict(visions=visions, ratio=args.ratio, floor=args.floor, workers=args.workers,
                   checkpoint=args.checkpoint, progress=True, max_results=args.max_results,
                   clip=args.clip)
@@ -1040,6 +1051,9 @@ def main(argv=None) -> int:
     except (MemoryError, OverflowError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    found = len(res)
+    if args.top:
+        res = res[: args.top]
     text = format_results(res, visions)
     if args.out:
         pathlib.Path(args.out).write_text(text, encoding="utf-8")
@@ -1054,12 +1068,15 @@ def main(argv=None) -> int:
             io.write_pal(stem.with_suffix(".pal"), x.colors)
             io.write_hex(stem.with_suffix(".hex"), x.colors)
             io.write_png(stem.with_suffix(".png"), x.colors, scale=32)
-            stem.with_suffix(".txt").write_text(report(x.colors, visions, r, clip=args.clip),
-                                                encoding="utf-8", newline="\n")
-            for v in cvd.VISIONS:
+            stem.with_suffix(".txt").write_text(
+                report(x.colors, visions, r, show=shown, clip=args.clip),
+                encoding="utf-8", newline="\n")
+            for v in shown:
                 if v != "normal":
-                    io.write_png(d / f"{stem.name}-{v}.png", cvd.vision_srgb8(x.colors, v), scale=32)
-    print(f"{len(res)} palettes", file=sys.stderr)
+                    (d / v).mkdir(exist_ok=True)
+                    io.write_png(d / v / f"{stem.name}.png", cvd.vision_srgb8(x.colors, v), scale=32)
+    print(f"{found} palettes" + (f", the best {len(res)} written" if len(res) < found else ""),
+          file=sys.stderr)
     return 0
 
 

@@ -148,9 +148,11 @@ python -m cvdpal.bruteforce p a.hex b.hex c.hex -vi nd -pd results/
 | `-w` | `--workers` | number of processes (default: all CPUs) |
 | `-cp` | `--checkpoint` | file to save progress to and resume from |
 | `-mr` | `--max-results` | stop with an error above this many results (default 100,000) |
+| `-t` | `--top` | output only the best this many palettes, 0 for all (default 10) |
+| `-sh` | `--show` | visions to show in the reports and images besides the optimised ones (default: `n`) |
 | `-c` | `--clip` | clip CVD simulations to the sRGB gamut |
 | `-o` | `--out` | write the result table to this file instead of the screen |
-| `-pd` | `--palettes` | also write each result as `DIR/NNNN.pal`, `.hex`, `.png`, a report `.txt`, and one PNG per vision |
+| `-pd` | `--palettes` | also write each result as `DIR/NNNN.pal`, `.hex`, `.png`, a report `.txt`, and `DIR/VISION/NNNN.png` per shown deficiency |
 
 Palettes are read from `.pal`, `.hex` or `.png` files.
 Each file is reduced to its distinct colours, in the order they first appear (row by row in a PNG).
@@ -158,11 +160,17 @@ So an enlarged PNG palette, such as one written with `-pd`, counts as its few co
 
 ### Palette files and reports
 
-With `-pd DIR`, each result is written as:
+The search always finds and ranks every palette above the threshold, but only the best `-t` (default 10) are printed and written.
+The total is reported on stderr.
+
+With `-pd DIR`, each of them is written as:
 
 - `NNNN.pal`, `NNNN.hex` and `NNNN.png`: the palette;
-- `NNNN-protanopia.png`, `NNNN-deuteranopia.png`, `NNNN-tritanopia.png` and `NNNN-achromatopsia.png`: the palette as seen in each colour vision deficiency, also for the visions left out of the search;
+- `protanopia/NNNN.png`, `deuteranopia/NNNN.png`, `tritanopia/NNNN.png`, `achromatopsia/NNNN.png`: the palette as seen in each shown colour vision deficiency, one subdirectory per vision;
 - `NNNN.txt`: a report in the layout of the old project (`sortall.py`).
+
+The shown visions are the optimised ones and those given with `-sh`, in the same format as `-vi` and `-ex`.
+The default `-sh n` adds normal vision only; `-sh npdta` shows all five, including the ones left out of the search.
 
 The per-vision PNGs show the simulations clipped to the sRGB gamut and rounded to 8 bits, so they can be displayed.
 
@@ -172,9 +180,8 @@ The report has two tables:
 2. Every colour pair, weakest first, with its CIEDE2000 difference in each vision.
    The column left of `|` is the pair's minimum over the optimised visions; the `lowest` row holds each vision's minimum.
 
-All five visions are shown.
 The columns go from the weakest vision to the strongest, the optimised ones first.
-The visions left out of the search are in parentheses, and they take no part in the pair minima.
+The shown visions that were not optimised are in parentheses, and they take no part in the pair minima.
 The original colours are in the `* normal *` column.
 
 Markers before a value:
@@ -185,7 +192,7 @@ Markers before a value:
 | `§` | the vision's minimum over all pairs |
 | `#` | both |
 
-`bruteforce.report(colors, visions, rank)` returns the same text from Python.
+`bruteforce.report(colors, visions, rank, show="n")` returns the same text from Python.
 
 ## Verification
 
