@@ -22,7 +22,8 @@ See [docs/legacy.md](docs/legacy.md) for how the old repository maps onto this o
    See [docs/gray-conversion.md](docs/gray-conversion.md).
 3. **GRAYSCALE palettes**: the best N grey levels, the first-order optimisation of every CVF palette.
    See [docs/grayscale-palettes.md](docs/grayscale-palettes.md).
-4. **Colour vision deficiency simulation**: *to be carried over next (Machado, Oliveira and Fernandes, 2009).*
+4. **Colour vision deficiency simulation**: Machado, Oliveira and Fernandes (2009) for protanopia and deuteranopia, Brettel, Viénot and Mollon (1997) for tritanopia.
+   See [docs/cvd-simulation.md](docs/cvd-simulation.md).
 5. **Isoluminant colour sets and pyramids**: *to be carried over.*
 6. **CVF palettes**: *to be carried over, with a new search algorithm.*
 
@@ -33,7 +34,8 @@ See [docs/legacy.md](docs/legacy.md) for how the old repository maps onto this o
 | Colour model | Done, tested against the Sharma et al. reference data |
 | Grey conversion | Done, closed form; replaces the 4096×4096 grey Hald CLUT |
 | GRAYSCALE palettes 2–16 | Done, exact; output identical to the 2021 release |
-| CVD simulation | Not started |
+| CVD simulation | Done; Machado matches the old CLUTs bit for bit; Brettel for tritanopia, no clipping |
+| Exhaustive palette search | Done, general tool: subset and per-list modes, any set of visions |
 | Isoluminant sets, pyramids | Not started |
 | CVF palettes | Not started |
 
@@ -44,6 +46,8 @@ cvdpal/            Python package
   color.py         sRGB <-> linear RGB <-> XYZ <-> CIELAB, CIEDE2000
   gray.py          closed-form colour to grey conversion
   grayscale.py     exact GRAYSCALE palette generator (CLI)
+  cvd.py           CVD simulation (Machado, Brettel), vision types
+  bruteforce.py    exhaustive max-min palette search (CLI)
   io.py            JASC-PAL, HEX and PNG palette files
   haldclut.py      Hald CLUT export/import for external tools
 data/grayscale/    GRAYSCALE palettes 2–16 (generated)
@@ -67,7 +71,24 @@ python -m cvdpal.grayscale 2-16 --out data/grayscale
 python -m cvdpal.gray gray.png
 ```
 
-The last command exports the grey conversion as a Hald CLUT image, for use with ImageMagick (`magick in.png gray.png -hald-clut out.png`), G'MIC or GIMP.
+```bash
+python -m cvdpal.cvd clut
+```
+
+The last two commands export the grey conversion and the CVD simulations as Hald CLUT images, for use with ImageMagick (`magick in.png gray.png -hald-clut out.png`), G'MIC or GIMP.
+
+## Exhaustive palette search
+
+The search tool is useful on its own, for any palette and any set of visions.
+See [docs/bruteforce.md](docs/bruteforce.md).
+
+```bash
+python -m cvdpal.bruteforce s palette.hex 6 -ex a -r 0.98
+```
+
+```bash
+python -m cvdpal.bruteforce p black.hex reds.hex greens.hex blues.hex white.hex -vi npd -r 0.95
+```
 
 ## Performance
 
