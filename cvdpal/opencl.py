@@ -11,6 +11,10 @@ Two operations on colours seen in several visions (CIELAB arrays of shape
 * ``row_stats(labs_a, labs_b, thr)``: for each colour of ``labs_a``, the
   largest of those values over ``labs_b`` and how many reach ``thr``.  It
   never builds the table, so it is limited by the GPU only.
+* ``row_best(labs_a, labs_b, cap_b)``: for each colour of ``labs_a``, the
+  largest ``min(value, cap_b[j])`` over the colours ``j`` of ``labs_b`` and
+  that ``j``.  With ``cap_b`` the limits that other colours set, this is the
+  best partner for every colour: the exact joint optimum of two choices.
 
 Precision: the kernels compute in float32, with an error below 3e-5 dE.
 Float32 alone is not enough where CIEDE2000 jumps: when the hue angles of
@@ -33,7 +37,7 @@ import sys
 
 import numpy as np
 
-__all__ = ["available", "device_name", "min_delta_e", "row_stats"]
+__all__ = ["available", "device_name", "min_delta_e", "row_stats", "row_best", "group_best", "Resident"]
 
 _PAIRS_PER_LAUNCH = 1_500_000_000  # vision-pairs: about 0.25 s on a GTX 1660 Ti
 _OUT_CELLS = 1 << 24  # cells of the table per launch (64 MB)
@@ -140,6 +144,51 @@ __kernel void row_stats(__global const float4 *A, __global const float4 *B,
     rmax[(size_t)r * nc + c] = best;
     rcnt[(size_t)r * nc + c] = cnt;
 }
+
+/* Palette b has the colours O[b*G .. b*G+G-1].  For candidates c*W .. c*W+W-1 of A: the
+   largest smallest-difference to the palette's colours, and that candidate. */
+__kernel void group_best(__global const float4 *A, __global const float4 *O,
+                         __global const double4 *AD, __global const double4 *OD,
+                         __global float *gbest, __global int *garg, const int b0, const int nbp,
+                         const int na, const int no, const int nv, const int G, const int W, const int nc)
+{
+    int c = get_global_id(0), r = get_global_id(1);
+    if (r >= nbp || c >= nc) return;
+    int b = b0 + r;
+    float best = -INFINITY;
+    int arg = -1;
+    int j1 = min(na, (c + 1) * W);
+    for (int j = c * W; j < j1; j++) {
+        float m = INFINITY;
+        for (int g = 0; g < G && m > best; g++)
+            m = fmin(m, pair_min(A, O, AD, OD, j, b * G + g, na, no, nv));
+        if (m > best) { best = m; arg = j; }
+    }
+    gbest[(size_t)r * nc + c] = best;
+    garg[(size_t)r * nc + c] = arg;
+}
+
+/* For row i0 + r and columns c*W .. c*W+W-1: the largest min(value, capB[j]) and its column. */
+__kernel void row_best(__global const float4 *A, __global const float4 *B,
+                       __global const double4 *AD, __global const double4 *BD, __global const float *capB,
+                       __global float *rbest, __global int *rarg, const int i0, const int rows,
+                       const int na, const int nb, const int nv, const int W)
+{
+    int c = get_global_id(0), r = get_global_id(1), nc = get_global_size(0);
+    if (r >= rows) return;
+    int i = i0 + r;
+    float best = -INFINITY;
+    int arg = -1;
+    int j1 = min(nb, (c + 1) * W);
+    for (int j = c * W; j < j1; j++) {
+        float cap = capB[j];
+        if (cap <= best) continue;
+        float m = fmin(pair_min(A, B, AD, BD, i, j, na, nb, nv), cap);
+        if (m > best) { best = m; arg = j; }
+    }
+    rbest[(size_t)r * nc + c] = best;
+    rarg[(size_t)r * nc + c] = arg;
+}
 """
 
 # --------------------------------------------------------------------------
@@ -216,6 +265,10 @@ class _Device:
         self._check(err.value, "clCreateKernel")
         self.k_row_stats = self.CreateKernel(prog, b"row_stats", C.byref(err))
         self._check(err.value, "clCreateKernel")
+        self.k_row_best = self.CreateKernel(prog, b"row_best", C.byref(err))
+        self._check(err.value, "clCreateKernel")
+        self.k_group_best = self.CreateKernel(prog, b"group_best", C.byref(err))
+        self._check(err.value, "clCreateKernel")
 
     @staticmethod
     def _check(err, what):
@@ -282,6 +335,40 @@ def device_name() -> str | None:
     return d.name if d else None
 
 
+class Resident:
+    """CIELAB colours, shape ``(V, n, 3)``, kept on the GPU.
+
+    Pass one instead of an array to ``min_delta_e``, ``row_stats`` or
+    ``row_best`` to save uploading the same colours again and again.
+    ``take(rows)`` makes a resident subset.
+    """
+
+    def __init__(self, labs):
+        dev = _device()
+        if dev is None:
+            raise RuntimeError(f"OpenCL is not available: {_FAILED}")
+        self.labs = np.ascontiguousarray(labs, np.float64)
+        if self.labs.ndim != 3:
+            raise ValueError("expected CIELAB of shape (V, n, 3)")
+        self.shape = self.labs.shape
+        self.dev = dev
+        f = np.zeros(self.shape[:2] + (4,), np.float32)
+        f[..., :3] = self.labs
+        d = np.zeros(self.shape[:2] + (4,), np.float64 if dev.fp64 else np.float32)
+        d[..., :3] = self.labs
+        self.f32, self.f64 = dev.buffer(f.nbytes, f), dev.buffer(d.nbytes, d)
+
+    def take(self, rows) -> "Resident":
+        return Resident(self.labs[:, rows])
+
+    def __del__(self):
+        try:
+            self.dev.ReleaseMemObject(self.f32)
+            self.dev.ReleaseMemObject(self.f64)
+        except Exception:  # noqa: BLE001 - interpreter shutdown
+            pass
+
+
 class _Inputs:
     """The two colour sets on the GPU, in float32 and float64."""
 
@@ -289,25 +376,22 @@ class _Inputs:
         self.dev = dev
         self.nv, self.na, _ = labs_a.shape
         self.nb = labs_b.shape[1]
-        self.bufs = []
-        for labs in (labs_a, labs_b):
-            f = np.zeros(labs.shape[:2] + (4,), np.float32)
-            f[..., :3] = labs
-            self.bufs.append(dev.buffer(f.nbytes, f))
-        for labs in (labs_a, labs_b):
-            d = np.zeros(labs.shape[:2] + (4,), np.float64 if dev.fp64 else np.float32)
-            d[..., :3] = labs
-            self.bufs.append(dev.buffer(d.nbytes, d))
+        self.keep = [x if isinstance(x, Resident) else Resident(x) for x in (labs_a, labs_b)]
+        self.bufs = [self.keep[0].f32, self.keep[1].f32, self.keep[0].f64, self.keep[1].f64]
 
     def args(self):
         return [("mem", b) for b in self.bufs]
 
     def release(self, *more):
-        for b in self.bufs + list(more):
+        for b in more:
             self.dev.ReleaseMemObject(b)
 
 
 def _check_shapes(labs_a, labs_b):
+    if isinstance(labs_a, Resident) or isinstance(labs_b, Resident):
+        if labs_a.shape[0] != labs_b.shape[0] or labs_a.shape[2] != 3 or labs_b.shape[2] != 3:
+            raise ValueError("expected CIELAB arrays of shape (V, n, 3) with the same V")
+        return labs_a, labs_b
     labs_a, labs_b = np.asarray(labs_a, np.float64), np.asarray(labs_b, np.float64)
     if labs_a.ndim != 3 or labs_b.ndim != 3 or labs_a.shape[0] != labs_b.shape[0]:
         raise ValueError("expected CIELAB arrays of shape (V, n, 3) with the same V")
@@ -376,3 +460,94 @@ def row_stats(labs_a, labs_b, thr: float):
     finally:
         inp.release(bm, bc)
     return rmax, count
+
+
+def row_best(labs_a, labs_b, cap_b=None):
+    """For each colour ``i`` of ``labs_a``: the largest ``min(D[i, j], cap_b[j])``
+    over the colours ``j`` of ``labs_b``, where ``D`` is the smallest dE2000 over
+    the visions, and the ``j`` that gives it (the first one on ties).
+
+    Returns ``(best float32 (na,), arg int64 (na,))``; ``arg`` is -1 where every
+    ``cap_b`` is -inf.
+    """
+    dev = _device()
+    if dev is None:
+        raise RuntimeError(f"OpenCL is not available: {_FAILED}")
+    labs_a, labs_b = _check_shapes(labs_a, labs_b)
+    nv, na, nb = labs_a.shape[0], labs_a.shape[1], labs_b.shape[1]
+    cap = np.full(nb, np.inf, np.float32) if cap_b is None else np.ascontiguousarray(cap_b, np.float32)
+    if cap.shape != (nb,):
+        raise ValueError("cap_b must have one value per colour of labs_b")
+    best = np.full(na, -np.inf, np.float32)
+    arg = np.full(na, -1, np.int64)
+    if na == 0 or nb == 0:
+        return best, arg
+    nc = -(-nb // _ROW_WIDTH)
+    rows = max(64, min(na, _PAIRS_PER_LAUNCH // (nb * nv)) // 64 * 64)
+    inp = _Inputs(dev, labs_a, labs_b)
+    bcap = dev.buffer(cap.nbytes, cap)
+    tb, ta = np.empty((rows, nc), np.float32), np.empty((rows, nc), np.int32)
+    bb, ba = dev.buffer(tb.nbytes), dev.buffer(ta.nbytes)
+    try:
+        for i0 in range(0, na, rows):
+            r = min(rows, na - i0)
+            dev.set_args(dev.k_row_best, inp.args() + [
+                ("mem", bcap), ("mem", bb), ("mem", ba), ("int", i0), ("int", r), ("int", na), ("int", nb),
+                ("int", nv), ("int", _ROW_WIDTH)])
+            dev.run(dev.k_row_best, (nc, -(-r // 64) * 64), (1, 64))
+            dev.read(bb, r * nc * 4, tb)
+            dev.read(ba, r * nc * 4, ta)
+            k = np.argmax(tb[:r], axis=1)  # first chunk with the largest value
+            best[i0 : i0 + r] = tb[np.arange(r), k]
+            arg[i0 : i0 + r] = ta[np.arange(r), k]
+    finally:
+        inp.release(bcap, bb, ba)
+    return best, arg
+
+
+def group_best(labs_a, labs_o, group: int, top: int = 4):
+    """Best colour of ``labs_a`` for each of many palettes at once.
+
+    ``labs_o`` holds ``B`` palettes of ``group`` colours each, one after the
+    other.  For each palette ``b`` and each colour ``i`` of ``labs_a``, let
+    ``s[i, b]`` be the smallest dE2000 over the visions and over the palette's
+    colours.  ``labs_a`` is split into blocks of 256 colours; the GPU returns
+    the best colour of every block, and the ``top`` best blocks are kept.
+
+    Returns ``(value float32 (B, top), index int64 (B, top))``, best first;
+    every colour outside these has ``s`` at most the last value.
+    """
+    dev = _device()
+    if dev is None:
+        raise RuntimeError(f"OpenCL is not available: {_FAILED}")
+    labs_a, labs_o = _check_shapes(labs_a, labs_o)
+    nv, na, no = labs_a.shape[0], labs_a.shape[1], labs_o.shape[1]
+    if group < 1 or no % group:
+        raise ValueError("labs_o must hold whole palettes of `group` colours")
+    nb = no // group
+    W = 64
+    nc = -(-na // W)
+    top = min(top, nc)
+    val = np.full((nb, top), -np.inf, np.float32)
+    idx = np.full((nb, top), -1, np.int64)
+    if na == 0 or nb == 0:
+        return val, idx
+    rows = max(1, min(nb, _PAIRS_PER_LAUNCH // (na * group * nv)))
+    inp = _Inputs(dev, labs_a, labs_o)
+    tb, ta = np.empty((rows, nc), np.float32), np.empty((rows, nc), np.int32)
+    bb, ba = dev.buffer(tb.nbytes), dev.buffer(ta.nbytes)
+    try:
+        for b0 in range(0, nb, rows):
+            r = min(rows, nb - b0)
+            dev.set_args(dev.k_group_best, inp.args() + [
+                ("mem", bb), ("mem", ba), ("int", b0), ("int", r), ("int", na), ("int", no),
+                ("int", nv), ("int", group), ("int", W), ("int", nc)])
+            dev.run(dev.k_group_best, (-(-nc // 32) * 32, r), (32, 1))
+            dev.read(bb, r * nc * 4, tb)
+            dev.read(ba, r * nc * 4, ta)
+            k = np.argsort(-tb[:r], axis=1, kind="stable")[:, :top]
+            val[b0 : b0 + r] = np.take_along_axis(tb[:r], k, axis=1)
+            idx[b0 : b0 + r] = np.take_along_axis(ta[:r], k, axis=1)
+    finally:
+        inp.release(bb, ba)
+    return val, idx

@@ -51,6 +51,21 @@ class OpenCL(unittest.TestCase):
         hi = (ref >= thr).sum(axis=1) + (~sure).sum(axis=1)
         self.assertTrue(((lo <= count) & (count <= hi)).all())
 
+    def test_row_best(self):
+        a, b = self.labs(900), self.labs(1300)
+        cap = self.rng.uniform(10, 60, b.shape[1]).astype(np.float32)
+        ref = np.minimum(bf.min_delta_e(a, b, out_dtype=np.float64), cap[None])
+        best, arg = opencl.row_best(a, b, cap)
+        self.assertLess(np.abs(best - ref.max(axis=1)).max(), 1e-4)
+        self.assertLess(np.abs(ref[np.arange(len(arg)), arg] - ref.max(axis=1)).max(), 1e-4)
+
+    def test_resident(self):
+        a, b = self.labs(300), self.labs(200)
+        ra = opencl.Resident(a)
+        np.testing.assert_array_equal(opencl.min_delta_e(ra, b), opencl.min_delta_e(a, b))
+        rows = np.array([5, 0, 17])
+        np.testing.assert_array_equal(opencl.min_delta_e(ra.take(rows), b), opencl.min_delta_e(a[:, rows], b))
+
     def test_bruteforce_uses_it(self):
         a, b = self.labs(1200), self.labs(1000)
         self.assertGreaterEqual(a.shape[0] * a.shape[1] * b.shape[1], bf._GPU_MIN_PAIRS)

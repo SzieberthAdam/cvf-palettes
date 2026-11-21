@@ -28,6 +28,13 @@ The input is the CIELAB of colours as seen in several visions, an array of shape
 - `row_stats(labs_a, labs_b, thr)` returns, for each colour of `labs_a`, the largest of those values over `labs_b`, and how many of them reach `thr`.
   It never builds the table: each GPU thread runs through 256 columns and writes two numbers.
   This is what candidate pruning needs: a colour whose largest value is below the threshold cannot be combined with any colour of the other set.
+- `row_best(labs_a, labs_b, cap_b)` returns, for each colour of `labs_a`, the largest `min(D(i, j), cap_b[j])` over the colours `j` of `labs_b`, and that `j`.
+  With the limits that the other colours of a palette set as `cap_b`, this is the exact best pair of colours for two places of the palette ([cvf.md](cvf.md)).
+- `group_best(labs_a, labs_o, group)` takes many palettes of `group` colours at once and returns, for each palette, the colours of `labs_a` with the largest smallest-difference to the palette's colours.
+  The reduction runs on the GPU, so only a few numbers per palette come back.
+  This batches the local search of [cvf.md](cvf.md), whose steps are too small for the GPU one at a time.
+
+Instead of an array, any of these accepts an `opencl.Resident`: colours uploaded once that stay on the GPU.
 
 ## Precision
 

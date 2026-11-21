@@ -1,0 +1,138 @@
+# CVF palettes
+
+Implementation: [cvdpal/cvf.py](../cvdpal/cvf.py) (search) and [cvdpal/cvfpage.py](../cvdpal/cvfpage.py) (collection page).
+Tests: [tests/test_cvf.py](../tests/test_cvf.py).
+Results: [data/cvf/](../data/cvf/), with the page [data/cvf/cvf-palette-coll.html](../data/cvf/cvf-palette-coll.html).
+
+## What a CVF palette is
+
+A CVF (colour vision friendly) palette of N colours is optimised in two orders:
+
+1. **Grayscale vision.**
+   The grey levels of the colours are those of the GRAYSCALE palette of N levels ([grayscale-palettes.md](grayscale-palettes.md)).
+   So achromatopsia sees the best possible palette of N greys, and its differences are fixed before the colours are chosen.
+2. **Every other vision.**
+   Within its grey level, each colour is chosen so that the smallest CIEDE2000 difference over all pairs in normal vision, protanopia, deuteranopia and tritanopia is as large as possible.
+   The four visions are weighted equally.
+
+The first colour is pure black (000000) and the last is pure white (FFFFFF).
+Grey levels 0 and 255 contain a few other colours too (13 and 15), but those are not allowed.
+
+Ties are broken by the ranking key of the exhaustive search ([bruteforce.md](bruteforce.md)): the per-vision minima, then the per-pair minima, then all differences, each ascending.
+
+## Search
+
+One grey level holds 30,000–120,000 colours, so even N = 5 has 6·10¹⁴ combinations, and an exhaustive search is out of reach from N = 5.
+N = 3 has a single free level, and all of its colours are evaluated.
+
+From N = 4 the search is a local search on the GPU, restarted many times: half of the starts are random palettes, half are perturbations of the 20 best optima found (one or two colours replaced at random).
+
+- **Single move.**
+  For each free level, every colour of the level is compared with the other chosen colours, and the best few by their smallest difference are ranked by the full key.
+  The best that raises the palette's key replaces the level's colour.
+  256 palettes descend together: one GPU call (`opencl.group_best`) finds the best colours of a level for all of them.
+- **Pair move.**
+  When no single move helps a palette within 97 % of the best quality, two levels are changed at once, exactly.
+  For level k, each candidate's limit is its smallest difference to the colours that stay; the same for level l.
+  `opencl.row_best` finds, for every candidate of k, the candidate of l that maximises `min(D(i, j), limit_l(j))`.
+  Candidates whose own limit is below the current quality are skipped first, which makes it fast.
+  The pair moves find what single moves cannot: from a random start, single moves reached 27.4 and 26.6 on CVF05, the pair moves then 31.1.
+- **Variants.**
+  For each polished local optimum, the best colours of each level that differ by at least 10 dE2000 (normal vision) from the chosen one and from each other give one-colour variants, if their quality is at least 85 % of the best.
+  For each ordered pair of levels, every colour of the first level that can reach 85 % gets its best partner in the second (`row_best`), and the best of these, 10 dE2000 apart in the first colour, give two-colour variants.
+  The variants feed the assortment.
+
+Every local optimum and variant is saved in `data/cvf/cvfNN.optima.json`, so a later run continues where the last one stopped.
+
+The search is not exhaustive: it cannot prove that a better palette does not exist.
+On CVF05 every random start ended at the same optimum, 31.108.
+
+### The GPU
+
+The colours of each level are uploaded to the GPU once (`opencl.Resident`) and stay there.
+
+A single move of one palette is small work: 100,000 colours against 4–6 others in 4 visions take 0.3 ms on the GPU.
+Done one palette at a time, the Python around each call took far longer, and the GPU was busy 1–2 % of the time.
+The first version also uploaded the colours for every call and sent the smallest tables to NumPy: 20 s per local search.
+
+So the palettes descend in batches of 256.
+For one level, `opencl.group_best` compares every colour of the level with the colours of all 256 palettes, and reduces on the GPU to the best colour of every block of 64 colours per palette.
+Only the four best blocks per palette come back.
+That is 600 million vision-pairs per call, at about 3·10⁹ per second.
+
+| Version | Local searches from random CVF06 palettes |
+|---|---|
+| one at a time, colours uploaded every call, small tables on NumPy | about 20 s each |
+| one at a time, colours resident on the GPU | about 1 s each |
+| 256 at a time with `group_best` | 256 in 5.7 s, 0.02 s each |
+
+Between two GPU calls a process still ranks the candidates on the processor, and the GPU waits meanwhile.
+So several worker processes descend batches at the same time, each with its own GPU context, while the main process polishes the good optima with pair moves.
+Measured on CVF06 in 75 s runs (GPU load by `nvidia-smi`):
+
+| Worker processes | GPU load | Local searches |
+|---|---|---|
+| 1 | 62 % | 4,864 |
+| 3 | 82 % | 4,608 |
+| 6 | 92 % | 6,400 |
+
+With 6 workers the GPU is the bottleneck, so 6 is the default (`-w`).
+
+Process Explorer and the Task Manager show the same load as GPU engine utilisation; the Task Manager's default graph shows the 3D engine, and the OpenCL work appears under Compute.
+
+## Assortment
+
+For each N the published assortment is:
+
+1. the best palette;
+2. then, in the order of the key, every palette that reaches at least 90 % of the best quality and differs from every palette above it by at least 10 dE2000 in normal vision in at least one colour.
+
+This is the rule of the old `generatemany.py`.
+
+The assortments are smaller than on the old website (19 palettes of 4 and of 5 colours).
+This is the new tritanopia model, not the search: re-evaluated with the new models, only 6 of the old 19 CVF04 palettes reach 90 % of the new best, and none of the old CVF05 palettes does.
+`-r 0.85` gives larger assortments.
+
+## Output
+
+```bash
+python -m cvdpal.cvf 2-7 --minutes 30
+```
+
+| Short | Long | Meaning |
+|---|---|---|
+| `-o` | `--out` | output directory (default `data/cvf`) |
+| `-m` | `--minutes` | search time per size (default 5) |
+| `-r` | `--ratio` | assortment: least fraction of the best (default 0.9) |
+| `-sp` | `--spread` | assortment: least difference to every better palette in one colour (default 10) |
+| `-w` | `--workers` | processes that feed the GPU, 0 for none (default 6) |
+| `-ws` | `--write-only` | write the saved optima without searching |
+
+For each size, `data/cvf/cvfNN/` holds, like the old `cvf/cvfNN/` folders:
+
+- `cvfNN-0001.hex`, `.pal`, `.01x.png`, `.08x.png`, `.32x.png`: each palette;
+- `cvfNN-0001.txt`: its report ([bruteforce.md](bruteforce.md#palette-files-and-reports)), achromatopsia in parentheses;
+- `protanopia/`, `deuteranopia/`, `tritanopia/`, `achromatopsia/`: each palette as seen in that vision;
+- `cvfNN.txt`, `cvfNN.01x.png`, `.08x.png`, `.32x.png`: all palettes of the size.
+
+`data/cvf/cvf-palette-coll.html` is the counterpart of <https://adam.szieberth.hu/colors/cvf-palette-coll.html>.
+Its links are relative to `data/cvf/`, except the links back to the main pages and the GRAYSCALE collection, which keep the paths of the website.
+
+## Results
+
+Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3` and `python -m cvdpal.cvf 6-7 -m 20`, the GPU at 100 %:
+
+| Size | Best | Old website | Local searches | Palettes in the assortment |
+|---|---|---|---|---|
+| CVF02 | 100.000 | 100.00 | | 1 |
+| CVF03 | 43.176 | 43.33 | exact, all 116,137 | 11 |
+| CVF04 | 35.449 | 35.64 | 101,888 | 6 |
+| CVF05 | 31.108 | 30.74 | 36,608 | 7 |
+| CVF06 | 28.442 | 27.23 | 77,824 | 35 |
+| CVF07 | 26.078 | 24.56 | 43,264 | 44 |
+
+The old values were measured with the old models, so the two columns are not directly comparable.
+CVF03 and CVF04 are exact: CVF03 by evaluating every colour, CVF04 because a pair move over its two free levels is the joint optimum.
+CVF04 to CVF07 kept their best value from the first minutes; the rest of the time found tie-breaking improvements and alternatives for the assortment.
+
+The best CVF07: 000000 0001AC AF0500 7C7579 7196FF FFBB00 FFFFFF.

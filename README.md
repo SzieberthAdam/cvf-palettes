@@ -25,8 +25,8 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
    See [docs/grayscale-palettes.md](docs/grayscale-palettes.md).
 4. **Colour vision deficiency simulation**: Machado, Oliveira and Fernandes (2009) for protanopia and deuteranopia, Brettel, Viénot and Mollon (1997) for tritanopia.
    See [docs/cvd-simulation.md](docs/cvd-simulation.md).
-5. **Isoluminant colour sets and pyramids**: *to be carried over.*
-6. **CVF palettes**: *to be carried over, with a new search algorithm.*
+5. **CVF palettes**: the GRAYSCALE grey levels, each coloured for every colour vision by a local search on the GPU.
+   See [docs/cvf.md](docs/cvf.md) and the collection page [data/cvf/cvf-palette-coll.html](data/cvf/cvf-palette-coll.html).
 
 ## Status
 
@@ -38,8 +38,7 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
 | CVD simulation | Done; Machado matches the old CLUTs bit for bit; Brettel for tritanopia, no clipping |
 | Exhaustive palette search | Done, general tool: subset and per-list modes, any set of visions |
 | CIEDE2000 on the GPU | Done, OpenCL through ctypes, about 1000 times NumPy on one core |
-| Isoluminant sets, pyramids | Not started |
-| CVF palettes | Not started |
+| CVF palettes 2–7 | Done, local search on the GPU; collection page like the website's |
 
 ## Layout
 
@@ -51,9 +50,12 @@ cvdpal/            Python package
   cvd.py           CVD simulation (Machado, Brettel), vision types
   bruteforce.py    exhaustive max-min palette search (CLI)
   opencl.py        CIEDE2000 on the GPU through OpenCL (ctypes)
+  cvf.py           CVF palette search (CLI)
+  cvfpage.py       CVF Palette Collection page
   io.py            JASC-PAL, HEX and PNG palette files
   haldclut.py      Hald CLUT export/import for external tools
 data/grayscale/    GRAYSCALE palettes 2–16 (generated)
+data/cvf/          CVF palettes 2–7 and their collection page (generated)
 docs/              method documentation
 tests/             unit tests
 ```
@@ -79,6 +81,10 @@ python -m cvdpal.cvd clut
 ```
 
 The last two commands export the grey conversion and the CVD simulations as Hald CLUT images, for use with ImageMagick (`magick in.png gray.png -hald-clut out.png`), G'MIC or GIMP.
+
+```bash
+python -m cvdpal.cvf 2-7 --minutes 30
+```
 
 ## Exhaustive palette search
 

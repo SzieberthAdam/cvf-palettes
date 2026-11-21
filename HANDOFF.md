@@ -4,7 +4,7 @@ This page is for whoever continues the work, a person or an AI assistant.
 It records where the project stands, what was decided and why, and what comes next.
 The method itself is documented in [README.md](README.md) and in [docs/](docs/).
 
-Last updated: 2026-11-07.
+Last updated: 2026-11-21.
 
 ## Where things stand
 
@@ -21,14 +21,16 @@ Done and committed on `main`:
 | CVD simulation | [cvdpal/cvd.py](cvdpal/cvd.py) | [docs/cvd-simulation.md](docs/cvd-simulation.md) |
 | Exhaustive palette search | [cvdpal/bruteforce.py](cvdpal/bruteforce.py) | [docs/bruteforce.md](docs/bruteforce.md) |
 | CIEDE2000 on the GPU (OpenCL) | [cvdpal/opencl.py](cvdpal/opencl.py) | [docs/opencl.md](docs/opencl.md) |
+| CVF palettes 2–7 and their collection page | [cvdpal/cvf.py](cvdpal/cvf.py), [cvdpal/cvfpage.py](cvdpal/cvfpage.py) | [docs/cvf.md](docs/cvf.md) |
 
 Not started:
 
-1. Isoluminant colour sets and pyramids (old `isoluminant/`, `isoluminant-depyramid/`).
-2. The CVF palette search (old `cvd-palette-v2/`), to be built on the exhaustive search.
-3. Evaluation and website tables (old `palvalue.py`, `cvf/genblogtables.py`).
+1. CVF08 and larger.
+2. Evaluation tables for other palettes (old `palvalue.py`).
 
-All 55 tests pass: `python -m unittest` (the OpenCL tests are skipped without a GPU).
+The old isoluminant pyramids are not needed: the CVF search works on the full grey levels on the GPU.
+
+All tests pass: `python -m unittest` (the OpenCL tests are skipped without a GPU).
 
 ## Decisions
 
@@ -73,9 +75,17 @@ The options were chosen by the user:
 - `-sh` (default `n`) adds visions to the reports and images only;
 - `-pd DIR` writes `NNNN.pal/.hex/.png`, a report `NNNN.txt` in the layout of the old `cvf/cvf07/cvf07-0001.txt`, and `DIR/VISION/NNNN.png` per shown deficiency.
 
-## The plan for the CVF palettes
+## The CVF palettes
 
-This was agreed with the user, but not started:
+Built as agreed with the user; see [docs/cvf.md](docs/cvf.md) for the method and the results.
+
+- Pure black and pure white are mandatory (the user's decision).
+- Optimised for normal vision, protanopia, deuteranopia and tritanopia, equally; achromatopsia is fixed by the grey levels.
+- The user wants the GPU fully loaded, and checks it with Process Explorer.
+  The search therefore runs 6 worker processes, each feeding the GPU with batches of 256 palettes.
+- The output mirrors <https://adam.szieberth.hu/colors/cvf-palette-coll.html>: `data/cvf/cvf-palette-coll.html` and `data/cvf/cvfNN/`.
+
+The original plan:
 
 1. **Grey first.**
    Grayscale vision is always the bottleneck, so the grey levels of a CVF palette are the GRAYSCALE palette of the same size.
