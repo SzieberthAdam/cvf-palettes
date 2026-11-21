@@ -38,7 +38,7 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
 | CVD simulation | Done; Machado matches the old CLUTs bit for bit; Brettel for tritanopia, no clipping |
 | Exhaustive palette search | Done, general tool: subset and per-list modes, any set of visions |
 | CIEDE2000 on the GPU | Done, OpenCL through ctypes, about 1000 times NumPy on one core |
-| CVF palettes 2–7 | Done, local search on the GPU; collection page like the website's |
+| CVF palettes 2–8 | Done, local search on the GPU; collection page like the website's |
 
 ## Layout
 
@@ -55,7 +55,7 @@ cvdpal/            Python package
   io.py            JASC-PAL, HEX and PNG palette files
   haldclut.py      Hald CLUT export/import for external tools
 data/grayscale/    GRAYSCALE palettes 2–16 (generated)
-data/cvf/          CVF palettes 2–7 and their collection page (generated)
+data/cvf/          CVF palettes 2–8 and their collection page (generated)
 docs/              method documentation
 tests/             unit tests
 ```
@@ -83,7 +83,7 @@ python -m cvdpal.cvd clut
 The last two commands export the grey conversion and the CVD simulations as Hald CLUT images, for use with ImageMagick (`magick in.png gray.png -hald-clut out.png`), G'MIC or GIMP.
 
 ```bash
-python -m cvdpal.cvf 2-7 --minutes 30
+python -m cvdpal.cvf 2-8 --minutes 30
 ```
 
 ## Exhaustive palette search

@@ -21,11 +21,11 @@ Done and committed on `main`:
 | CVD simulation | [cvdpal/cvd.py](cvdpal/cvd.py) | [docs/cvd-simulation.md](docs/cvd-simulation.md) |
 | Exhaustive palette search | [cvdpal/bruteforce.py](cvdpal/bruteforce.py) | [docs/bruteforce.md](docs/bruteforce.md) |
 | CIEDE2000 on the GPU (OpenCL) | [cvdpal/opencl.py](cvdpal/opencl.py) | [docs/opencl.md](docs/opencl.md) |
-| CVF palettes 2–7 and their collection page | [cvdpal/cvf.py](cvdpal/cvf.py), [cvdpal/cvfpage.py](cvdpal/cvfpage.py) | [docs/cvf.md](docs/cvf.md) |
+| CVF palettes 2–8 and their collection page | [cvdpal/cvf.py](cvdpal/cvf.py), [cvdpal/cvfpage.py](cvdpal/cvfpage.py) | [docs/cvf.md](docs/cvf.md) |
 
 Not started:
 
-1. CVF08 and larger.
+1. CVF09 and larger.
 2. Evaluation tables for other palettes (old `palvalue.py`).
 
 The old isoluminant pyramids are not needed: the CVF search works on the full grey levels on the GPU.

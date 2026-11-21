@@ -96,7 +96,7 @@ This is the new tritanopia model, not the search: re-evaluated with the new mode
 ## Output
 
 ```bash
-python -m cvdpal.cvf 2-7 --minutes 30
+python -m cvdpal.cvf 2-8 --minutes 30
 ```
 
 | Short | Long | Meaning |
@@ -120,7 +120,7 @@ Its links are relative to `data/cvf/`, except the links back to the main pages a
 
 ## Results
 
-Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3` and `python -m cvdpal.cvf 6-7 -m 20`, the GPU at 100 %:
+Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3`, `python -m cvdpal.cvf 6-7 -m 20` and `python -m cvdpal.cvf 8 -m 30`, the GPU at 100 %:
 
 | Size | Best | Old website | Local searches | Palettes in the assortment |
 |---|---|---|---|---|
@@ -130,9 +130,11 @@ Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3` and `python -m cvdpal.cvf
 | CVF05 | 31.108 | 30.74 | 36,608 | 7 |
 | CVF06 | 28.442 | 27.23 | 77,824 | 35 |
 | CVF07 | 26.078 | 24.56 | 43,264 | 44 |
+| CVF08 | 24.392 | 23.13 | 45,568 | 163 |
 
 The old values were measured with the old models, so the two columns are not directly comparable.
 CVF03 and CVF04 are exact: CVF03 by evaluating every colour, CVF04 because a pair move over its two free levels is the joint optimum.
-CVF04 to CVF07 kept their best value from the first minutes; the rest of the time found tie-breaking improvements and alternatives for the assortment.
+CVF04 to CVF08 kept their best value from the first minutes; the rest of the time found tie-breaking improvements and alternatives for the assortment.
 
 The best CVF07: 000000 0001AC AF0500 7C7579 7196FF FFBB00 FFFFFF.
+The best CVF08: 000000 0F0098 743E00 5C6A86 958270 76A6FF FFC52E FFFFFF.
