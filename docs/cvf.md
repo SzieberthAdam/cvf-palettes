@@ -78,6 +78,21 @@ Measured on CVF06 in 75 s runs (GPU load by `nvidia-smi`):
 
 With 6 workers the GPU is the bottleneck, so 6 is the default (`-w`).
 
+### Memory
+
+Each process holds the CIELAB of every colour of the palette's grey levels.
+On CVF09 (565,000 colours) a worker took 255 MB and the main process 300–370 MB, so 6 workers need about 2 GB.
+Two searches at once took the reference machine (8 GB, 2.3 GB free) out of memory, and one of them stopped with a `MemoryError`.
+
+So before the workers start, the free memory is read, and only as many workers start as fit in 70 % of it, with one process's share left for the main process.
+The estimate is 150 MB plus 200 bytes per colour, and the log says when fewer workers start than asked for.
+
+### Time limit and progress
+
+The search stops at the time limit (`-m`), also in the middle of polishing a batch, and the batches still queued for the workers are dropped.
+A line is logged every minute, also while the main process polishes, and every line starts with the local date and time.
+The best value in the log is the best palette saved, variants included.
+
 Process Explorer and the Task Manager show the same load as GPU engine utilisation; the Task Manager's default graph shows the 3D engine, and the OpenCL work appears under Compute.
 
 ## Assortment

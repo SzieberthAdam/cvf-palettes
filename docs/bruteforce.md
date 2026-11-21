@@ -71,8 +71,10 @@ It only skips branches that provably cannot reach the threshold.
 The command line always reports progress on stderr:
 
 ```text
- 37.2%  1563/4206 branches  best 10.4290  kept 12  elapsed 0:19:22  left ~0:32:41
+2026-11-21 14:05:31   37.2%  1563/4206 branches  best 10.4290  kept 12  elapsed 0:19:22  left ~0:32:41
 ```
+
+Every line starts with the local date and time.
 
 - The percentage is the finished share of the search space, by size, not by the number of branches.
 - `kept` is the number of palettes at or above the current threshold.

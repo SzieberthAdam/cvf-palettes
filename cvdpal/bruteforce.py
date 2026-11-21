@@ -564,6 +564,11 @@ def format_progress(p: Progress) -> str:
             f"kept {p.kept}  elapsed {_fmt_time(p.elapsed)}  left ~{_fmt_time(p.remaining)}")
 
 
+def stamp(msg: str) -> str:
+    """``msg`` with the local date and time in front, for log lines."""
+    return f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {msg}"
+
+
 class _Reporter:
     """Prints progress to stderr, or passes it to a callback.
 
@@ -581,7 +586,7 @@ class _Reporter:
 
     def log(self, msg):
         if self.on and self.callback is None:
-            print(msg, file=sys.stderr, flush=True)
+            print(stamp(msg), file=sys.stderr, flush=True)
 
     def update(self, p: Progress, final=False):
         if not self.on:
@@ -593,9 +598,9 @@ class _Reporter:
         if self.callback:
             self.callback(p)
         elif self.tty:
-            print("\r" + format_progress(p), end="\n" if final else "", file=sys.stderr, flush=True)
+            print("\r" + stamp(format_progress(p)), end="\n" if final else "", file=sys.stderr, flush=True)
         else:
-            print(format_progress(p), file=sys.stderr, flush=True)
+            print(stamp(format_progress(p)), file=sys.stderr, flush=True)
 
 
 # --------------------------------------------------------------------------

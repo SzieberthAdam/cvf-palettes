@@ -54,6 +54,8 @@ _TOL = 1e-9
 _KEEP = 0.85
 #: Local optima of single moves within this fraction of the best get pair moves too.
 _POLISH = 0.97
+#: The best optima, which seed the perturbed restarts.
+_ELITE = 20
 
 
 # --------------------------------------------------------------------------
@@ -327,6 +329,30 @@ def save_state(path, n, found: dict) -> None:
 _WORKER = None
 
 
+def process_memory(problem: Problem) -> int:
+    """Estimated memory of one search process, in bytes.
+
+    Measured on CVF09 (565,000 colours): 255 MB per worker process.  About
+    150 MB is Python, NumPy and the grey table; the rest grows with the colours.
+    """
+    return 150 * 2**20 + 200 * sum(len(c) for c in problem.colors)
+
+
+def _fit_workers(workers, problem, log, name) -> int:
+    """As many of ``workers`` as fit in 70 % of the free memory, besides this process."""
+    if not workers:
+        return 0
+    free = bf._available_memory()
+    if free is None:
+        return workers
+    each = process_memory(problem)
+    fit = max(0, int((0.7 * free - each) // each))
+    if fit < workers:
+        log(f"{name}: {fit} worker processes instead of {workers}: {free / 2**30:.1f} GB free memory, "
+            f"{each / 2**20:.0f} MB each")
+    return min(workers, fit)
+
+
 def _init_worker(n):
     global _WORKER
     _WORKER = Problem(n)
@@ -383,6 +409,36 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
         elite = [best_sel] if best_sel is not None else []
         polished = set()
 
+        def top():
+            """The best quality saved, variants included."""
+            return max(s["minimum"] for s in found.values())
+
+        def tick():
+            """Save and report once a minute, also while polishing."""
+            nonlocal last_save
+            if time.time() - last_save > 60:
+                if state:
+                    save_state(state, n, found)
+                last_save = time.time()
+                log(f"CVF{n:02d}: {runs} runs, {new} new optima, {len(found)} in all, "
+                    f"best {top():.4f}, {(time.time() - t0) / 60:.0f} min")
+
+        def take(sel, key):
+            """A polished optimum: keep it, its variants, and the best."""
+            nonlocal elite, best_sel, best_key, new
+            polished.add(sel)
+            new += add(sel, key)
+            if sel not in elite:
+                elite = sorted(elite + [sel], key=p.key, reverse=True)[:_ELITE]
+            if best_key is None or key[0] >= _KEEP * best_key[0]:
+                fl = _KEEP * max(key[0], best_key[0] if best_key else 0)
+                vs = p.variants(sel, fl) + (p.pair_variants(sel, fl) if p.gpu else [])
+                if vs:
+                    new += sum(add(v, k) for v, k in zip(vs, p.keys(vs)))
+            if best_key is None or key > best_key:
+                best_sel, best_key = sel, key
+                log(f"CVF{n:02d}: run {runs}: new best {key[0]:.4f}  {' '.join(_hexes(p.palette(sel)))}")
+
         def starts():
             return [p.perturb(elite[int(rng.integers(len(elite)))], rng, k=int(rng.integers(1, 3)))
                     if elite and i % 2 else p.random(rng) for i in range(batch)]
@@ -390,10 +446,11 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
         # Worker processes descend batches of palettes, each with its own GPU
         # context, so the GPU always has work while a process is on the CPU.
         # This process polishes the good ones with pair moves meanwhile.
+        workers = _fit_workers(workers, p, log, f"CVF{n:02d}")
         pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(n,)) if workers else None
         pending = collections.deque()
         while True:
-            more = time.time() - t0 < seconds
+            more = time.time() - t0 < seconds or (runs == 0 and not pending)  # at least one batch
             if pool is None:
                 if not more:
                     break
@@ -402,37 +459,26 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
             else:
                 while more and len(pending) < 6 * workers:
                     pending.append(pool.apply_async(_batch_descend, (starts(),)))
-                if not pending:
+                if not pending or (not more and runs):  # time is up: queued batches are dropped
                     break
                 sels, keys = pending.popleft().get()
             runs += len(sels)
-            for sel, key in sorted(dict(zip(sels, keys)).items(), key=lambda x: x[1], reverse=True):
+            batch_best = sorted(dict(zip(sels, keys)).items(), key=lambda x: x[1], reverse=True)
+            for sel, key in batch_best:
                 new += add(sel, key)
+            for sel, key in batch_best:
+                if time.time() - t0 > seconds and best_key is not None:  # stop with the time limit too
+                    break
                 if sel in polished or (best_key is not None and key[0] < _POLISH * best_key[0]):
                     continue
                 polished.add(sel)
-                sel, key = p.descend(sel)  # pair moves
-                polished.add(sel)
-                new += add(sel, key)
-                if best_key is None or key[0] >= _KEEP * best_key[0]:
-                    fl = _KEEP * max(key[0], best_key[0] if best_key else 0)
-                    vs = p.variants(sel, fl) + (p.pair_variants(sel, fl) if p.gpu else [])
-                    if vs:
-                        new += sum(add(v, k) for v, k in zip(vs, p.keys(vs)))
-                if sel not in elite:
-                    elite = sorted(elite + [sel], key=p.key, reverse=True)[:20]
-                if best_key is None or key > best_key:
-                    best_sel, best_key = sel, key
-                    log(f"CVF{n:02d}: run {runs}: new best {key[0]:.4f}  {' '.join(_hexes(p.palette(sel)))}")
-            if state and time.time() - last_save > 60:
-                save_state(state, n, found)
-                last_save = time.time()
-                log(f"CVF{n:02d}: {runs} runs, {new} new optima, {len(found)} in all, best {best_key[0]:.4f}, "
-                    f"{(time.time() - t0) / 60:.0f} min")
+                take(*p.descend(sel))  # pair moves
+                tick()
+            tick()
         if pool is not None:
-            pool.close()
+            pool.terminate()
             pool.join()
-        log(f"CVF{n:02d}: {runs} runs, {new} new optima, {len(found)} in all, best {best_key[0]:.4f}")
+        log(f"CVF{n:02d}: {runs} runs, {new} new optima, {len(found)} in all, best {top():.4f}")
     if state:
         save_state(state, n, found)
     return sorted(found.values(), key=lambda s: s["minimum"], reverse=True)
@@ -524,7 +570,7 @@ def main(argv=None) -> int:
         print("warning: no OpenCL GPU, the search will be very slow", file=sys.stderr)
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    log = lambda m: print(m, file=sys.stderr, flush=True)  # noqa: E731
+    log = lambda m: print(bf.stamp(m), file=sys.stderr, flush=True)  # noqa: E731
     for n in _parse_sizes(args.sizes):
         state = out / f"cvf{n:02d}.optima.json"
         if args.write_only and n > 3:
