@@ -42,6 +42,27 @@ From N = 4 the search is a local search on the GPU, restarted many times: half o
   For each ordered pair of levels, every colour of the first level that can reach 85 % gets its best partner in the second (`row_best`), and the best of these, 10 dE2000 apart in the first colour, give two-colour variants.
   The variants feed the assortment.
 
+- **Fine check.**
+  The 20 best optima get an exhaustive check of their neighbourhood, in which all colours move at once.
+  The colours of one level all have the same grey, so they are clustered by their dE2000 in normal vision.
+  Farthest-point clustering picks the representatives: the palette's own colour first, then each next one the colour farthest from those already picked.
+  For each step, the colours of every level within a distance of the palette's colour are clustered to a radius, and every combination of the representatives of all levels is evaluated (`bruteforce.search_product`, with the palette's quality as the floor):
+
+  | Within | Cluster radius | Most representatives per level |
+  |---|---|---|
+  | 2 | every colour | 400 |
+  | 5 | 0.5 | 400 |
+  | 10 | 1 | 400 |
+  | 15 | 1 | 600 |
+  | 20 | 2 | 400 |
+  | 30 | 3 | 400 |
+
+  If a combination is better, it gets single and pair moves, and the check starts again from the first step.
+  A combination counts as better if its quality is higher by more than 2·10⁻⁴; the exhaustive search keeps a margin of 10⁻⁴, and without this the ties at the same quality would flood it.
+  A better tie-breaker at the same quality is left to the single and pair moves.
+  Although 10¹⁴–10¹⁷ combinations are covered, one weak pair excludes most of them early, and on CVF09 a step takes 2–14 s.
+  `-nr` turns the check off; the search without it is tagged `local-search-v1` in git.
+
 Every local optimum and variant is saved in `data/cvf/cvfNN.optima.json`, so a later run continues where the last one stopped.
 
 The search is not exhaustive: it cannot prove that a better palette does not exist.
@@ -122,12 +143,14 @@ python -m cvdpal.cvf 2-8 --minutes 30
 | `-sp` | `--spread` | assortment: least difference to every better palette in one colour (default 10) |
 | `-w` | `--workers` | processes that feed the GPU, 0 for none (default 6) |
 | `-ws` | `--write-only` | write the saved optima without searching |
+| `-nr` | `--no-refine` | no fine check of the best optima |
 
 For each size, `data/cvf/cvfNN/` holds, like the old `cvf/cvfNN/` folders:
 
 - `cvfNN-0001.hex`, `.pal`, `.01x.png`, `.08x.png`, `.32x.png`: each palette;
 - `cvfNN-0001.txt`: its report ([bruteforce.md](bruteforce.md#palette-files-and-reports)), achromatopsia in parentheses;
-- `protanopia/`, `deuteranopia/`, `tritanopia/`, `achromatopsia/`: each palette as seen in that vision;
+- `protanopia/`, `deuteranopia/`, `tritanopia/`: each palette as seen in that vision;
+- `achromatopsia/cvfNN.08x.png`: the palettes as seen in achromatopsia, one image for the size, since all of them have the same grey levels;
 - `cvfNN.txt`, `cvfNN.01x.png`, `.08x.png`, `.32x.png`: all palettes of the size.
 
 `data/cvf/cvf-palette-coll.html` is the counterpart of <https://adam.szieberth.hu/colors/cvf-palette-coll.html>.
@@ -135,7 +158,7 @@ Its links are relative to `data/cvf/`, except the links back to the main pages a
 
 ## Results
 
-Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3`, `python -m cvdpal.cvf 6-7 -m 20` and `python -m cvdpal.cvf 8 -m 30`, the GPU at 100 %:
+Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3`, `python -m cvdpal.cvf 6-7 -m 20`, `python -m cvdpal.cvf 8 -m 30` and `python -m cvdpal.cvf 9 -m 60` (CVF09 run by hand, local searches not recorded), the GPU at 100 %:
 
 | Size | Best | Old website | Local searches | Palettes in the assortment |
 |---|---|---|---|---|
@@ -146,10 +169,20 @@ Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3`, `python -m cvdpal.cvf 6-
 | CVF06 | 28.442 | 27.23 | 77,824 | 35 |
 | CVF07 | 26.078 | 24.56 | 43,264 | 44 |
 | CVF08 | 24.392 | 23.13 | 45,568 | 163 |
+| CVF09 | 22.240 | | | 381 |
 
 The old values were measured with the old models, so the two columns are not directly comparable.
 CVF03 and CVF04 are exact: CVF03 by evaluating every colour, CVF04 because a pair move over its two free levels is the joint optimum.
+An exhaustive check of CVF04 on the GPU (`opencl.row_best` over all 8,535,361,626 pairs of the two free levels, in 3 s) gave the same best palette, 35.4494; 981 palettes are within 0.001 of it, and the full key ranks the same one first.
 CVF04 to CVF08 kept their best value from the first minutes; the rest of the time found tie-breaking improvements and alternatives for the assortment.
+
+On CVF09 the fine check of the best palette, 22.2397, found nothing better at any step.
+
+A coarse-to-fine search over clusters was tried on CVF09 and dropped.
+It combined 48–256 wide clusters of every whole level, then narrower clusters around the best combinations, keeping up to 20 combinations at least 10 dE2000 apart.
+From 40 starts and from every beam it ended at 22.1051 or lower, never at 22.2397.
+The coarse grid ranks the basins wrongly: the nearest grid point of the 22.2397 palette is 18.50 with 48 clusters per level, that of the 22.1051 palette 20.38.
+The smallest difference is too sensitive to a representative a few dE2000 away from the best colour of its cluster.
 
 The best CVF07: 000000 0001AC AF0500 7C7579 7196FF FFBB00 FFFFFF.
 The best CVF08: 000000 0F0098 743E00 5C6A86 958270 76A6FF FFC52E FFFFFF.

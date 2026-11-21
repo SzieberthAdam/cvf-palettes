@@ -21,7 +21,7 @@ Done and committed on `main`:
 | CVD simulation | [cvdpal/cvd.py](cvdpal/cvd.py) | [docs/cvd-simulation.md](docs/cvd-simulation.md) |
 | Exhaustive palette search | [cvdpal/bruteforce.py](cvdpal/bruteforce.py) | [docs/bruteforce.md](docs/bruteforce.md) |
 | CIEDE2000 on the GPU (OpenCL) | [cvdpal/opencl.py](cvdpal/opencl.py) | [docs/opencl.md](docs/opencl.md) |
-| CVF palettes 2–8 and their collection page | [cvdpal/cvf.py](cvdpal/cvf.py), [cvdpal/cvfpage.py](cvdpal/cvfpage.py) | [docs/cvf.md](docs/cvf.md) |
+| CVF palettes 2–9 and their collection page | [cvdpal/cvf.py](cvdpal/cvf.py), [cvdpal/cvfpage.py](cvdpal/cvfpage.py) | [docs/cvf.md](docs/cvf.md) |
 
 Not started:
 

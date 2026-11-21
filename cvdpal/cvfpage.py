@@ -163,7 +163,9 @@ def _table(n, rows):
         dl = (_a(d + stem + ".hex", "HEX") + " " + _a(d + stem + ".pal", "PAL") + " PNG-"
               + "-".join(_a(f"{d}{stem}.{s:02d}x.png", f"{s}x") for s in (1, 8, 32))
               + " SIM-" + "-".join(_a(f"{d}{v}/{stem}.08x.png", v[0].upper())
-                                   for v in ("protanopia", "deuteranopia", "tritanopia", "achromatopsia")))
+                                   for v in ("protanopia", "deuteranopia", "tritanopia"))
+              # every palette of a size has the same greys: one achromatopsia image
+              + "-" + _a(f"{d}achromatopsia/cvf{n:02d}.08x.png", "A"))
         lines.append(f"{name:<{nl}} │ {_span(hexes)} │ {' ' * (6 - len(val))}{_a(d + stem + '.txt', val)} │ {dl}")
     lines.append("════" + "═" * (nl - 4) + "═╧═" + "═" * n + "═╧════════╧" + "═" * 38)
     return "\n".join(lines)

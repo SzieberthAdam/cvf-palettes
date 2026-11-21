@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from cvdpal import bruteforce as bf
-from cvdpal import cvf, cvfpage, gray, opencl
+from cvdpal import color, cvf, cvfpage, gray, opencl
 
 
 class LevelTest(unittest.TestCase):
@@ -56,6 +56,48 @@ class SearchTest(unittest.TestCase):
             page = cvfpage.write(d).read_text(encoding="utf-8")
             self.assertIn("CVF04-1 ", page)
             self.assertIn("CVF05 │ soon", page)
+
+
+@unittest.skipUnless(opencl.available(), "no OpenCL GPU")
+class RefineTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.p = cvf.Problem(4)
+
+    def test_cover(self):
+        p, k = self.p, self.p.free[0]
+        reps, rad = p.cover(k, 5, 64, radius=8.0)
+        self.assertEqual(reps[0], 5)
+        lab = p._normal(k)
+        d = np.min([normal_de(lab, lab[r]) for r in reps], axis=0)
+        self.assertAlmostEqual(float(d.max()), rad, places=4)
+        self.assertTrue(rad <= 8.0 or len(reps) == 64)
+        near, _ = p.cover(k, 5, 64, radius=2.0, within=6.0)
+        self.assertTrue((normal_de(lab[near], lab[5]) <= 6.0).all())
+
+    def test_refine_returns_to_the_optimum(self):
+        # CVF04 pair moves are exact: 35.4494.  The fine check keeps the
+        # optimum, and brings a palette moved 3-4 dE away from it back.
+        p = self.p
+        opt, key = p.descend((0, 0, 0, 0))
+        self.assertAlmostEqual(key[0], 35.4494, places=3)
+        sel, k2, found = p.refine(opt, key)
+        self.assertEqual(k2, key)
+        self.assertEqual(found, [])
+        k = p.free[0]
+        lab = p._normal(k)
+        d = normal_de(lab, lab[opt[k]])
+        moved = list(opt)
+        moved[k] = int(np.flatnonzero((d > 3) & (d < 4))[0])
+        moved = tuple(moved)
+        self.assertLess(p.key(moved)[0], key[0])
+        sel, k3, found = p.refine(moved, p.key(moved))
+        self.assertAlmostEqual(k3[0], key[0], places=4)
+        self.assertTrue(found)
+
+
+def normal_de(lab, ref):
+    return color.delta_e_2000(lab, ref[None])
 
 
 if __name__ == "__main__":

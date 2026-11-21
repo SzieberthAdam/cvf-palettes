@@ -54,8 +54,12 @@ _TOL = 1e-9
 _KEEP = 0.85
 #: Local optima of single moves within this fraction of the best get pair moves too.
 _POLISH = 0.97
-#: The best optima, which seed the perturbed restarts.
+#: The best optima, which seed the perturbed restarts and get the fine check.
 _ELITE = 20
+#: The fine check of ``Problem.refine``: (within, cluster radius, most
+#: representatives per level), dE2000 in normal vision.
+FINE_STEPS = ((2.0, 0.0, 400), (5.0, 0.5, 400), (10.0, 1.0, 400),
+              (15.0, 1.0, 600), (20.0, 2.0, 400), (30.0, 3.0, 400))
 
 
 # --------------------------------------------------------------------------
@@ -295,6 +299,89 @@ class Problem:
             s[lv] = int(rng.integers(len(self.colors[lv])))
         return tuple(s)
 
+    # -- clusters of a level: every colour of a level has the same grey, so
+    # -- they are clustered by their dE2000 in normal vision
+
+    def _normal(self, k) -> np.ndarray:
+        return self.labs[k][self.visions.index("normal")]
+
+    def cover(self, k, centre, count, radius=0.0, within=None):
+        """Representatives of the colours of level ``k``, by farthest-point clustering.
+
+        The representatives are colours of the level, ``centre`` first; each
+        next one is the colour farthest from those already chosen.  It stops
+        at ``count`` representatives or when every colour is within
+        ``radius`` dE2000 (normal vision) of one.  With ``within``, only the
+        colours within that distance of ``centre`` are clustered.
+
+        Returns the representatives and the largest distance of a colour to
+        its nearest representative (the cluster radius reached).
+        """
+        lab = self._normal(k)
+        dist = color.delta_e_2000(lab, lab[centre][None])
+        cand = np.arange(len(lab)) if within is None else np.flatnonzero(dist <= within)
+        sub, dist = lab[cand], dist[cand]
+        reps = [int(centre)]
+        while len(reps) < count:
+            f = int(np.argmax(dist))
+            if dist[f] <= radius:
+                break
+            reps.append(int(cand[f]))
+            dist = np.minimum(dist, color.delta_e_2000(sub, sub[f][None]))
+        return np.array(reps, np.int64), float(dist.max())
+
+    def combine(self, reps, key):
+        """Every combination of the representatives ``reps`` (one array per
+        level), exhaustively (``bruteforce.search_product``).
+
+        Returns the combinations of higher quality than ``key``, best first,
+        as ``(sel, key)``.
+        """
+        lists = [self.colors[k][r] for k, r in enumerate(reps)]
+        try:
+            res = bf.search_product(lists, visions=self.visions, floor=key[0] + 2e-4, workers=1)
+        except OverflowError:  # too many better palettes: take the best only
+            res = bf.search_product(lists, visions=self.visions, floor=key[0] + 2e-4, ratio=0.999, workers=1)
+        sels = [tuple(int(reps[k][i]) for k, i in enumerate(r.indices)) for r in res]
+        return list(zip(sels, self.keys(sels))) if sels else []
+
+    def refine(self, sel, key, steps=FINE_STEPS, deadline=None, log=None, tick=None):
+        """Exhaustive check of the neighbourhood of a palette, finest first.
+
+        For each ``(within, radius, count)`` of ``steps``: on every level,
+        the colours within ``within`` dE2000 (normal vision) of the chosen
+        one are clustered to ``radius`` (``cover``, at most ``count``
+        representatives, the chosen colour first), and every combination
+        of the representatives of all levels is evaluated (``combine``).
+        If one is better, it gets single and pair moves (``descend``), and
+        the check starts again from the first step.
+
+        Returns the final palette, its key and every better combination
+        found on the way.
+        """
+        found = []
+        i = 0
+        while i < len(steps):
+            if deadline is not None and time.time() > deadline:
+                break
+            within, radius, count = steps[i]
+            reps = [self.cover(k, sel[k], count, radius=radius, within=within)[0] if k in self.free
+                    else np.array([sel[k]], np.int64) for k in range(self.n)]
+            better = self.combine(reps, key)
+            if tick:
+                tick()
+            if not better:
+                i += 1
+                continue
+            found += better
+            start = key[0]
+            sel, key = self.descend(better[0][0])
+            found.append((sel, key))
+            if log:
+                log(f"fine check within {within:g} dE, clusters {radius:g} dE: {start:.4f} -> {key[0]:.4f}")
+            i = 0
+        return sel, key, found
+
 
 def exact3(problem: Problem) -> dict:
     """Every palette of three colours: one free level, each colour is a palette."""
@@ -362,8 +449,12 @@ def _batch_descend(starts):
     return _WORKER.batch_descend(starts)
 
 
-def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, workers=6) -> list:
+def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, workers=6,
+           refine=True) -> list:
     """Collect local optima for ``seconds``; returns them best first.
+
+    With ``refine``, the best ``_ELITE`` optima also get the fine check of
+    their neighbourhood (``Problem.refine``).
 
     Each entry is a dict with ``hex`` (colours) and ``minimum``.  With
     ``state``, earlier optima are loaded from and saved to that JSON file.
@@ -423,6 +514,8 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
                 log(f"CVF{n:02d}: {runs} runs, {new} new optima, {len(found)} in all, "
                     f"best {top():.4f}, {(time.time() - t0) / 60:.0f} min")
 
+        refined = set()
+
         def take(sel, key):
             """A polished optimum: keep it, its variants, and the best."""
             nonlocal elite, best_sel, best_key, new
@@ -474,6 +567,18 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
                 polished.add(sel)
                 take(*p.descend(sel))  # pair moves
                 tick()
+            # The fine check of every elite palette not checked yet.
+            while refine and best_key is not None and time.time() - t0 < seconds:
+                todo = [s for s in elite if s not in refined]
+                if not todo:
+                    break
+                refined.add(todo[0])
+                sel, key, better = p.refine(todo[0], p.key(todo[0]), deadline=t0 + seconds,
+                                            log=lambda m: log(f"CVF{n:02d}: {m}"), tick=tick)
+                for s, k in better:
+                    new += add(s, k)
+                refined.add(sel)
+                take(sel, key)
             tick()
         if pool is not None:
             pool.terminate()
@@ -522,13 +627,19 @@ def write_level(out, n: int, palettes) -> dict:
     d.mkdir(parents=True, exist_ok=True)
     reports = []
     rows = []
+    # Every palette of a size has the same grey levels, so achromatopsia
+    # sees them all alike: one image per size.
+    (d / "achromatopsia").mkdir(exist_ok=True)
+    for old in (d / "achromatopsia").glob("*.png"):
+        old.unlink()
+    pio.write_png(d / "achromatopsia" / f"{name}.08x.png", cvd.vision_srgb8(palettes[0], "achromatopsia"), scale=8)
     for r, pal in enumerate(palettes, 1):
         base = d / f"{name}-{r:04d}"
         pio.write_hex(base.with_suffix(".hex"), pal)
         pio.write_pal(base.with_suffix(".pal"), pal)
         for s in (1, 8, 32):
             pio.write_png(d / f"{base.name}.{s:02d}x.png", pal, scale=s)
-        for v in cvd.VISIONS[1:]:
+        for v in ("protanopia", "deuteranopia", "tritanopia"):
             (d / v).mkdir(exist_ok=True)
             pio.write_png(d / v / f"{base.name}.08x.png", cvd.vision_srgb8(pal, v), scale=8)
         rep = bf.report(pal, VISIONS, rank=r, show=SHOW)
@@ -564,6 +675,7 @@ def main(argv=None) -> int:
     ap.add_argument("-ws", "--write-only", action="store_true", help="do not search, write the saved optima")
     ap.add_argument("-w", "--workers", type=int, default=6,
                     help="processes that feed the GPU, 0 to search in this process only (default 6)")
+    ap.add_argument("-nr", "--no-refine", action="store_true", help="no fine check of the best optima")
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args(argv)
     if not opencl.available():
@@ -576,7 +688,8 @@ def main(argv=None) -> int:
         if args.write_only and n > 3:
             optima = sorted(load_state(state).values(), key=lambda s: s["minimum"], reverse=True)
         else:
-            optima = search(n, args.minutes * 60, state=state, seed=args.seed, log=log, workers=args.workers)
+            optima = search(n, args.minutes * 60, state=state, seed=args.seed, log=log, workers=args.workers,
+                            refine=not args.no_refine)
         pals = assortment(optima, ratio=args.ratio, spread=args.spread)
         write_level(out, n, pals)
         log(f"CVF{n:02d}: {len(pals)} palettes written, best {optima[0]['minimum']:.4f}")
