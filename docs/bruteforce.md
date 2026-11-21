@@ -218,7 +218,5 @@ The search keeps the full difference table in memory: n² × 4 bytes in subset m
 In product mode the quality is often decided by a single pair of colours, and the other colours can vary without changing it.
 Then even `ratio=1` returns many tied palettes: 135,316 in the 200-per-level example above, which needs `-mr` to be raised.
 
-Two further speed-ups are possible and are left for later:
-
-- a compiled inner loop (Numba or C), which needs a Python version that Numba supports;
-- computing the difference table on the GPU with CuPy, which needs CuPy.
+The difference table is computed on the GPU through OpenCL when there is one; see [opencl.md](opencl.md).
+The search itself still runs in Python on the processor; a compiled inner loop would be the next speed-up.

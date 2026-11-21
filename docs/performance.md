@@ -17,8 +17,9 @@ The reference machine is a laptop with an AMD Ryzen 7 4800H (8 cores, 16 threads
    For a max-min objective a partial palette can be dropped as soon as one of its pairs falls below the best minimum found so far.
    Branch and bound with this rule removes most of the combinations that the old exhaustive search evaluated.
 4. **Vectorise, then move to the GPU.**
-   All colour math runs on whole arrays through the NumPy API, so CuPy runs it on the GPU unchanged.
-   Large batches of CIEDE2000 evaluations, such as difference matrices between candidate sets, go to the GPU.
+   All colour math runs on whole arrays through the NumPy API.
+   Large batches of CIEDE2000 evaluations, such as difference tables between candidate sets, go to the GPU through OpenCL, about 1000 times faster than NumPy on one core.
+   See [opencl.md](opencl.md).
 5. **Float32 to search, float64 to decide.**
    Consumer GPUs run float64 at 1/32 of the float32 speed.
    Candidates are found in float32 and re-evaluated in float64 before ranking.

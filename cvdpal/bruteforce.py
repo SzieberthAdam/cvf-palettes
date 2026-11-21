@@ -48,7 +48,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 
-from . import color, cvd
+from . import color, cvd, opencl
 
 __all__ = [
     "VISION_CODES",
@@ -97,6 +97,9 @@ def parse_visions(spec) -> tuple:
 # float32 storage of D: absolute rounding error below 1e-5 for dE <= 100.
 _MARGIN = 1e-4
 
+# Tables at least this large (vision-pairs) go to the GPU when there is one.
+_GPU_MIN_PAIRS = 1_000_000
+
 
 # --------------------------------------------------------------------------
 # Colour differences
@@ -117,11 +120,17 @@ def min_delta_e(labs_a, labs_b, out_dtype=np.float32, chunk_elems: int = 1 << 19
 
     ``labs_a`` and ``labs_b`` come from ``vision_labs`` with the same visions.
     Works in row chunks to bound memory.  ``out``, if given, receives the result.
+
+    A float32 table of at least ``_GPU_MIN_PAIRS`` vision-pairs is computed on
+    the GPU when OpenCL is available (see ``cvdpal.opencl``).
     """
     nv, na, _ = labs_a.shape
     nb = labs_b.shape[1]
     if out is None:
         out = np.empty((na, nb), dtype=out_dtype)
+    if (out.dtype == np.float32 and out.flags.c_contiguous and nv * na * nb >= _GPU_MIN_PAIRS
+            and opencl.available()):
+        return opencl.min_delta_e(labs_a, labs_b, out=out)
     rows = max(1, chunk_elems // max(1, nb))
     for s in range(0, na, rows):
         e = min(na, s + rows)

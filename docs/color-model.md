@@ -46,7 +46,7 @@ Results found in float32 are therefore re-evaluated in float64 before ranking.
 
 ## GPU
 
-The functions use only the NumPy API and select the array module of their input.
-CuPy arrays therefore run the same code on the GPU.
+The functions use only the NumPy API and select the array module of their input, so CuPy arrays would run the same code on the GPU.
+In practice the GPU is used through OpenCL, with a kernel that follows this implementation; see [opencl.md](opencl.md).
 
 Consumer GPUs are much slower in float64 than in float32 (1/32 of the speed on the GTX 1660 Ti), so GPU work is done in float32.

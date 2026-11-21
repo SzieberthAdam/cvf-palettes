@@ -20,6 +20,7 @@ Done and committed on `main`:
 | GRAYSCALE palettes 2–16, exact | [cvdpal/grayscale.py](cvdpal/grayscale.py) | [docs/grayscale-palettes.md](docs/grayscale-palettes.md) |
 | CVD simulation | [cvdpal/cvd.py](cvdpal/cvd.py) | [docs/cvd-simulation.md](docs/cvd-simulation.md) |
 | Exhaustive palette search | [cvdpal/bruteforce.py](cvdpal/bruteforce.py) | [docs/bruteforce.md](docs/bruteforce.md) |
+| CIEDE2000 on the GPU (OpenCL) | [cvdpal/opencl.py](cvdpal/opencl.py) | [docs/opencl.md](docs/opencl.md) |
 
 Not started:
 
@@ -27,7 +28,7 @@ Not started:
 2. The CVF palette search (old `cvd-palette-v2/`), to be built on the exhaustive search.
 3. Evaluation and website tables (old `palvalue.py`, `cvf/genblogtables.py`).
 
-All 50 tests pass: `python -m unittest`.
+All 55 tests pass: `python -m unittest` (the OpenCL tests are skipped without a GPU).
 
 ## Decisions
 
@@ -96,7 +97,9 @@ A search-time "best K by the full ranking key" option would help here.
 - Windows 10, Ryzen 7 4800H (8 cores, 16 threads), 8 GB RAM, GTX 1660 Ti (6 GB).
   Free memory is often only 2–3 GB.
 - Python 3.15 is the only Python installed (`py -0`).
-  Numba and CuPy do not support it yet, so the compiled inner loop and the GPU path are on hold.
+  Numba and CuPy do not support it yet, and there is no C compiler (MSYS2 was offered, but set aside for now).
+- The GPU is used through OpenCL from the driver, called with `ctypes`: [docs/opencl.md](docs/opencl.md).
+  It runs CIEDE2000 at 5.5–6 billion vision-pairs per second, about 1000 times NumPy on one core.
 - Dependencies: NumPy and Pillow only.
   `pytest` is not installed; the tests use `unittest`.
 - Importing NumPy takes about 2 seconds, mostly opening files, probably the virus scanner.

@@ -7,6 +7,7 @@ Modules:
 * ``grayscale``: exact GRAYSCALE palette generator.
 * ``cvd``: colour vision deficiency simulation (Machado, Brettel) and vision types.
 * ``bruteforce``: exhaustive max-min palette search for chosen visions.
+* ``opencl``: CIEDE2000 on the GPU through OpenCL, called with ctypes.
 * ``io``: JASC-PAL, HEX and PNG palette files.
 * ``haldclut``: Hald CLUT export and import for external tools.
 """

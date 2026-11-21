@@ -37,6 +37,7 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
 | GRAYSCALE palettes 2–16 | Done, exact; output identical to the 2021 release |
 | CVD simulation | Done; Machado matches the old CLUTs bit for bit; Brettel for tritanopia, no clipping |
 | Exhaustive palette search | Done, general tool: subset and per-list modes, any set of visions |
+| CIEDE2000 on the GPU | Done, OpenCL through ctypes, about 1000 times NumPy on one core |
 | Isoluminant sets, pyramids | Not started |
 | CVF palettes | Not started |
 
@@ -49,6 +50,7 @@ cvdpal/            Python package
   grayscale.py     exact GRAYSCALE palette generator (CLI)
   cvd.py           CVD simulation (Machado, Brettel), vision types
   bruteforce.py    exhaustive max-min palette search (CLI)
+  opencl.py        CIEDE2000 on the GPU through OpenCL (ctypes)
   io.py            JASC-PAL, HEX and PNG palette files
   haldclut.py      Hald CLUT export/import for external tools
 data/grayscale/    GRAYSCALE palettes 2–16 (generated)
@@ -93,5 +95,6 @@ python -m cvdpal.bruteforce p black.hex reds.hex greens.hex blues.hex white.hex 
 
 ## Performance
 
-The project is designed to make the best use of a personal computer, a CUDA GPU included.
+The project is designed to make the best use of a personal computer, the GPU included.
+CIEDE2000 runs on the GPU through OpenCL, which the graphics driver provides, so nothing has to be installed; see [docs/opencl.md](docs/opencl.md).
 The principles are collected in [docs/performance.md](docs/performance.md).
