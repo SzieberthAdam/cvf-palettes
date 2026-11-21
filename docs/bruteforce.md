@@ -94,7 +94,8 @@ The search never takes the machine down:
 
 - The difference table is computed straight into its final, shared buffer, so it is held only once.
 - Before it is allocated, its size is compared with the free physical memory.
-  If it needs more than 70 % of it, the search stops at once with an error that names both sizes.
+  If the table, the working memory of its computation and a 64 MB reserve need more than 70 % of it, the search stops at once with an error that names both sizes.
+- The table is computed in chunks of about 500,000 differences, which take about 140 MB of working memory.
 - The palettes kept during the search are limited to `max_results` (default 100,000), in each process and in the main process.
   When more qualify, the lowest are dropped and the threshold is raised above them.
   If the final threshold does not clear the dropped ones, the search ends with an error instead of an incomplete answer.

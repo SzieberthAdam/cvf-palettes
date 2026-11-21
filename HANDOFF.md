@@ -1,0 +1,111 @@
+# Handoff
+
+This page is for whoever continues the work, a person or an AI assistant.
+It records where the project stands, what was decided and why, and what comes next.
+The method itself is documented in [README.md](README.md) and in [docs/](docs/).
+
+Last updated: 2026-11-07.
+
+## Where things stand
+
+The repository is a clean restart of the 2021–2023 work in `../cvd-palette-old`.
+The old repository is read-only source material; [docs/legacy.md](docs/legacy.md) maps it onto this one.
+
+Done and committed on `main`:
+
+| Step | Module | Documentation |
+|---|---|---|
+| Colour model: sRGB, CIELAB, CIEDE2000 | [cvdpal/color.py](cvdpal/color.py) | [docs/color-model.md](docs/color-model.md) |
+| Grey conversion, closed form | [cvdpal/gray.py](cvdpal/gray.py) | [docs/gray-conversion.md](docs/gray-conversion.md) |
+| GRAYSCALE palettes 2–16, exact | [cvdpal/grayscale.py](cvdpal/grayscale.py) | [docs/grayscale-palettes.md](docs/grayscale-palettes.md) |
+| CVD simulation | [cvdpal/cvd.py](cvdpal/cvd.py) | [docs/cvd-simulation.md](docs/cvd-simulation.md) |
+| Exhaustive palette search | [cvdpal/bruteforce.py](cvdpal/bruteforce.py) | [docs/bruteforce.md](docs/bruteforce.md) |
+
+Not started:
+
+1. Isoluminant colour sets and pyramids (old `isoluminant/`, `isoluminant-depyramid/`).
+2. The CVF palette search (old `cvd-palette-v2/`), to be built on the exhaustive search.
+3. Evaluation and website tables (old `palvalue.py`, `cvf/genblogtables.py`).
+
+All 50 tests pass: `python -m unittest`.
+
+## Decisions
+
+### CVD simulation
+
+- Protanopia and deuteranopia use Machado, Oliveira and Fernandes (2009), severity 1.0, on linear sRGB.
+  The output reproduces the old Hald CLUTs bit for bit.
+- Tritanopia uses Brettel, Viénot and Mollon (1997).
+  Machado's tritan matrix models a 20 nm S-cone shift, not tritanopia: the paper says so, and the matrix has full rank.
+- CVD simulations are not clipped to the sRGB gamut when differences are measured.
+  Clipping moves colours by a median of 2–5 dE2000, up to 20, and it is a display step, not part of the vision.
+  Clipping is used only for images and hex codes.
+- Achromatopsia is the 8-bit grey of the grey conversion.
+- Neutral colours keep a* = b* = 0 exactly, because CIEDE2000 amplifies tiny chroma near the grey axis.
+
+The reasoning and the measurements are in [docs/cvd-simulation.md](docs/cvd-simulation.md).
+
+### Exhaustive search
+
+- The objective is max-min: the smallest dE2000 over all pairs and all chosen visions.
+- Ties are broken by the ranking of the old `sortall.py`: per-vision minima, then per-pair minima, then all differences, each ascending.
+- The search is exact, never heuristic, so it cannot stop in a local optimum.
+  The user asked for this explicitly: brute force as far as it goes, even if one level takes days or a week.
+- Local search only provides the starting threshold, which makes pruning strong from the first branch.
+- The branches are about 4000 pieces of equal combinatorial size, run in random order.
+  The random order makes the finished share a fair sample, so the time estimate is honest.
+  Branches in natural order were extremely uneven: the first one took 35–40 % of the time.
+- The search starts in one process and starts the worker pool only after one second.
+  Starting 16 processes on Windows costs about 7 seconds.
+- Memory is guarded up front and during the search.
+  An earlier version took the machine down with a `MemoryError`; see the Memory section of [docs/bruteforce.md](docs/bruteforce.md).
+- Palette files are read as their distinct colours.
+  An enlarged PNG was once read pixel by pixel, which turned a 2880-combination problem into a 5½-hour estimate.
+
+### Command line
+
+The options were chosen by the user:
+
+- one-letter vision codes `n p d t a`, combinable (`-vi pda`);
+- short aliases `s`, `p`, `-vi`, `-ex`, `-r`, `-fl`, `-w`, `-cp`, `-mr`, `-c`, `-o`, `-pd`, `-t`, `-sh`;
+- `-t` (default 10) limits the output, not the search;
+- `-sh` (default `n`) adds visions to the reports and images only;
+- `-pd DIR` writes `NNNN.pal/.hex/.png`, a report `NNNN.txt` in the layout of the old `cvf/cvf07/cvf07-0001.txt`, and `DIR/VISION/NNNN.png` per shown deficiency.
+
+## The plan for the CVF palettes
+
+This was agreed with the user, but not started:
+
+1. **Grey first.**
+   Grayscale vision is always the bottleneck, so the grey levels of a CVF palette are the GRAYSCALE palette of the same size.
+   Each grey level still leaves 80,000–120,000 colours (median 82,688, maximum 123,736).
+2. **Then the colour vision deficiencies.**
+   Within the grey levels, optimise for protanopia, deuteranopia and tritanopia.
+   Deficient viewers still see colour differences, which make up for a worse luminance optimum, and they see fewer distinct colours than normal viewers.
+3. **Normal vision last.**
+   It is hardly possible for normal vision to end up worse than the deficient ones.
+4. **Reduce the candidates exactly.**
+   Joint uniqueness of the simulated views barely reduces the colour count, so the reduction has to come from dominance or the old pyramids.
+   Product mode needs the full difference table in memory: lists of thousands of colours per level are the practical limit on 8 GB.
+
+In product mode the quality is often decided by a single pair, so many palettes tie even at `ratio=1` (135,316 in one test).
+A search-time "best K by the full ranking key" option would help here.
+
+## Environment
+
+- Windows 10, Ryzen 7 4800H (8 cores, 16 threads), 8 GB RAM, GTX 1660 Ti (6 GB).
+  Free memory is often only 2–3 GB.
+- Python 3.15 is the only Python installed (`py -0`).
+  Numba and CuPy do not support it yet, so the compiled inner loop and the GPU path are on hold.
+- Dependencies: NumPy and Pillow only.
+  `pytest` is not installed; the tests use `unittest`.
+- Importing NumPy takes about 2 seconds, mostly opening files, probably the virus scanner.
+- Text files are written with LF line endings (`newline="\n"`); Python's text mode would write CRLF on Windows.
+
+## Working with the user
+
+- The user is Ádám, deuteranope, author of the CVF palettes; refer to the user as they/them.
+- Answer in Hungarian; the repository is in English.
+- Markdown follows the protocol in the user's global instructions: blank lines around headings and lists, paragraphs separated by one blank line, each sentence on a line of its own.
+- Commit only when asked.
+  Commit messages end with a `Co-Authored-By` line for the assistant.

@@ -111,7 +111,7 @@ def vision_labs(colors, visions, **sim) -> np.ndarray:
     return np.stack([cvd.vision_lab(colors, v, **sim) for v in visions])
 
 
-def min_delta_e(labs_a, labs_b, out_dtype=np.float32, chunk_elems: int = 1 << 21,
+def min_delta_e(labs_a, labs_b, out_dtype=np.float32, chunk_elems: int = 1 << 19,
                 out: np.ndarray | None = None) -> np.ndarray:
     """Smallest dE2000 over the visions for every pair, shape ``(na, nb)``.
 
@@ -482,7 +482,8 @@ def _signature(*parts) -> str:
 
 
 _MEMORY_FRACTION = 0.7  # use at most this share of the free physical memory
-_SPARE = 512 << 20  # bytes kept for the chunked dE computation and the results
+_CHUNK_BYTES_PER_CELL = 300  # measured peak of the chunked dE computation: about 281
+_SPARE = 64 << 20  # bytes kept for the results and the rest
 
 
 def _available_memory():
@@ -513,10 +514,11 @@ def _gb(nbytes):
     return f"{nbytes / 2**30:.1f} GB" if nbytes >= 2**30 else f"{nbytes / 2**20:.1f} MB"
 
 
-def _check_memory(nbytes, hint):
+def _check_memory(nbytes, hint, cells=None):
     """Refuse a difference table that would not fit in the free memory."""
     avail = _available_memory()
-    if avail is not None and nbytes + _SPARE > _MEMORY_FRACTION * avail:
+    work = _CHUNK_BYTES_PER_CELL * min(1 << 19, nbytes // 4 if cells is None else cells)
+    if avail is not None and nbytes + work + _SPARE > _MEMORY_FRACTION * avail:
         raise MemoryError(f"the difference table needs {_gb(nbytes)}, but only {_gb(avail)} "
                           f"of memory is free; {hint}")
 

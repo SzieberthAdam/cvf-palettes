@@ -1,0 +1,3 @@
+# The numbers of the conversations (claude/export.py), three digits from 001: NNN <session id> [<folder in ~/.claude/projects>] [fork:<session id>]
+001 c7acfa06-52b0-4996-8db5-5c13595643c4
+002 cacbe7c2-3499-4d63-9520-9b7b7f264983 fork:c7acfa06-52b0-4996-8db5-5c13595643c4
