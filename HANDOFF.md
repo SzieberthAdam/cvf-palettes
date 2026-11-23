@@ -4,7 +4,7 @@ This page is for whoever continues the work, a person or an AI assistant.
 It records where the project stands, what was decided and why, and what comes next.
 The method itself is documented in [README.md](README.md) and in [docs/](docs/).
 
-Last updated: 2026-11-21.
+Last updated: 2026-11-23.
 
 ## Where things stand
 
@@ -84,6 +84,9 @@ Built as agreed with the user; see [docs/cvf.md](docs/cvf.md) for the method and
 - The user wants the GPU fully loaded, and checks it with Process Explorer.
   The search therefore runs 6 worker processes, each feeding the GPU with batches of 256 palettes.
 - The output mirrors <https://adam.szieberth.hu/colors/cvf-palette-coll.html>: `data/cvf/cvf-palette-coll.html` and `data/cvf/cvfNN/`.
+- The main process takes the workers' batches between any two of its own steps, and a step of the fine check stops after 60 s.
+  Before this (2026-11-23), CVF10 and CVF11 runs spent their whole time on the first batch, and the best palettes of every size may have missed the pair moves or the fine check.
+  The optima files now mark `polished` and `refined`; a new run of a size gives the unmarked best 20 both, once.
 
 The original plan:
 

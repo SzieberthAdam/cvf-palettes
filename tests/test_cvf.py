@@ -42,6 +42,20 @@ class AssortmentTest(unittest.TestCase):
         self.assertNotIn(b, got)
         self.assertNotIn(bad, got)
 
+    def test_two_colours_differ_and_limit(self):
+        a = [[0, 0, 0], [0, 1, 229], [119, 119, 119], [255, 149, 24], [255, 255, 255]]
+        one = [list(x) for x in a]
+        one[1] = [200, 0, 60]  # one colour differs: too close
+        two = [list(x) for x in one]
+        two[3] = [0, 200, 255]  # two colours differ
+        got = [p.tolist() for p in cvf.assortment(self.optima([a, one, two]), ratio=0)]
+        self.assertIn(a, got)
+        self.assertNotIn(one, got)
+        self.assertIn(two, got)
+        self.assertEqual(len(cvf.assortment(self.optima([a, one, two]), ratio=0, limit=1)), 1)
+        got = [p.tolist() for p in cvf.assortment(self.optima([a, one, two]), ratio=0, colors=1)]
+        self.assertIn(one, got)
+
 
 @unittest.skipUnless(opencl.available(), "no OpenCL GPU")
 class SearchTest(unittest.TestCase):

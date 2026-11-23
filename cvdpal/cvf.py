@@ -33,8 +33,10 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import multiprocessing as mp
 import pathlib
+import signal
 import sys
 import time
 
@@ -56,10 +58,16 @@ _KEEP = 0.85
 _POLISH = 0.97
 #: The best optima, which seed the perturbed restarts and get the fine check.
 _ELITE = 20
+#: The most palettes of one size in the assortment.
+ASSORTMENT = 20
 #: The fine check of ``Problem.refine``: (within, cluster radius, most
 #: representatives per level), dE2000 in normal vision.
 FINE_STEPS = ((2.0, 0.0, 400), (5.0, 0.5, 400), (10.0, 1.0, 400),
               (15.0, 1.0, 600), (20.0, 2.0, 400), (30.0, 3.0, 400))
+#: At most this many seconds for one step of the fine check.  With many
+#: levels a step can take hours; cut off, it has checked a random share of
+#: the combinations.
+FINE_SECONDS = 60.0
 
 
 # --------------------------------------------------------------------------
@@ -330,22 +338,26 @@ class Problem:
             dist = np.minimum(dist, color.delta_e_2000(sub, sub[f][None]))
         return np.array(reps, np.int64), float(dist.max())
 
-    def combine(self, reps, key):
+    def combine(self, reps, key, deadline=None):
         """Every combination of the representatives ``reps`` (one array per
-        level), exhaustively (``bruteforce.search_product``).
+        level), exhaustively (``bruteforce.search_product``), or as many as
+        fit before ``deadline`` (``time.time()``).
 
         Returns the combinations of higher quality than ``key``, best first,
         as ``(sel, key)``.
         """
         lists = [self.colors[k][r] for k, r in enumerate(reps)]
         try:
-            res = bf.search_product(lists, visions=self.visions, floor=key[0] + 2e-4, workers=1)
+            res = bf.search_product(lists, visions=self.visions, floor=key[0] + 2e-4, workers=1,
+                                    deadline=deadline)
         except OverflowError:  # too many better palettes: take the best only
-            res = bf.search_product(lists, visions=self.visions, floor=key[0] + 2e-4, ratio=0.999, workers=1)
+            res = bf.search_product(lists, visions=self.visions, floor=key[0] + 2e-4, ratio=0.999, workers=1,
+                                    deadline=deadline)
         sels = [tuple(int(reps[k][i]) for k, i in enumerate(r.indices)) for r in res]
         return list(zip(sels, self.keys(sels))) if sels else []
 
-    def refine(self, sel, key, steps=FINE_STEPS, deadline=None, log=None, tick=None):
+    def refine(self, sel, key, steps=FINE_STEPS, deadline=None, log=None, tick=None,
+               step_seconds=FINE_SECONDS):
         """Exhaustive check of the neighbourhood of a palette, finest first.
 
         For each ``(within, radius, count)`` of ``steps``: on every level,
@@ -354,7 +366,9 @@ class Problem:
         representatives, the chosen colour first), and every combination
         of the representatives of all levels is evaluated (``combine``).
         If one is better, it gets single and pair moves (``descend``), and
-        the check starts again from the first step.
+        the check starts again from the first step.  A step that takes
+        longer than ``step_seconds`` is cut off.  ``tick`` is called after
+        every step.
 
         Returns the final palette, its key and every better combination
         found on the way.
@@ -367,7 +381,13 @@ class Problem:
             within, radius, count = steps[i]
             reps = [self.cover(k, sel[k], count, radius=radius, within=within)[0] if k in self.free
                     else np.array([sel[k]], np.int64) for k in range(self.n)]
-            better = self.combine(reps, key)
+            t = time.time()
+            until = t + step_seconds if deadline is None else min(t + step_seconds, deadline)
+            better = self.combine(reps, key, deadline=until)
+            if log and time.time() > until:
+                size = math.prod(len(r) for r in reps)
+                log(f"fine check within {within:g} dE, clusters {radius:g} dE: "
+                    f"cut off after {time.time() - t:.0f} s ({size:.2g} combinations)")
             if tick:
                 tick()
             if not better:
@@ -442,6 +462,7 @@ def _fit_workers(workers, problem, log, name) -> int:
 
 def _init_worker(n):
     global _WORKER
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is for the main process, which ends the pool
     _WORKER = Problem(n)
 
 
@@ -450,7 +471,7 @@ def _batch_descend(starts):
 
 
 def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, workers=6,
-           refine=True) -> list:
+           refine=True, on_better=None) -> list:
     """Collect local optima for ``seconds``; returns them best first.
 
     With ``refine``, the best ``_ELITE`` optima also get the fine check of
@@ -458,6 +479,10 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
 
     Each entry is a dict with ``hex`` (colours) and ``minimum``.  With
     ``state``, earlier optima are loaded from and saved to that JSON file.
+
+    ``on_better`` is called with the optima, best first, when the best
+    quality has risen: at most once a minute, and at the end.  Ctrl+C stops
+    the search as the time limit does.
     """
     t0 = time.time()
     if n <= 3:  # solved exactly every time, nothing to save
@@ -489,38 +514,61 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
         log(f"CVF03: all {len(sels)} palettes evaluated")
     else:
         rng = np.random.default_rng(seed)
-        best_sel, best_key = None, None
-        for h, s in found.items():  # restart from the best saved optimum
-            if best_key is None or s["minimum"] > best_key[0]:
-                rgbs = [tuple(int(x[i : i + 2], 16) for i in (0, 2, 4)) for x in h]
-                sel = tuple(int(np.flatnonzero((c == rgb).all(axis=1))[0]) for c, rgb in zip(p.colors, rgbs))
-                best_sel, best_key = sel, p.key(sel)
-        runs = new = 0
+
+        def sel_of(h):
+            rgbs = [tuple(int(x[i : i + 2], 16) for i in (0, 2, 4)) for x in h]
+            return tuple(int(np.flatnonzero((c == rgb).all(axis=1))[0]) for c, rgb in zip(p.colors, rgbs))
+
+        def mark(sel, flag):
+            """Note in the saved state that ``sel`` got pair moves or the fine check."""
+            h = tuple(_hexes(p.palette(sel)))
+            if h in found:
+                found[h][flag] = True
+
+        # Restart from the best saved optima.  Those that have not had pair
+        # moves yet (a batch's best when the time ran out) get them first.
+        saved = sorted(found.items(), key=lambda x: x[1]["minimum"], reverse=True)[:_ELITE]
+        sels = [sel_of(h) for h, _ in saved]
+        keys = p.keys(sels) if sels else []
+        elite = [sel for sel, _ in sorted(zip(sels, keys), key=lambda x: x[1], reverse=True)]
+        best_sel, best_key = (elite[0], max(keys)) if elite else (None, None)
+        polished = {sel for sel, (_, s) in zip(sels, saved) if s.get("polished")}
+        refined = {sel for sel, (_, s) in zip(sels, saved) if s.get("refined")}
+        # Local optima of single moves waiting for pair moves, (key, sel).
+        queue = [(k, sel) for sel, k in zip(sels, keys) if sel not in polished]
+        runs = new = npol = nref = 0
         last_save = time.time()
-        elite = [best_sel] if best_sel is not None else []
-        polished = set()
+        published = max((s["minimum"] for s in found.values()), default=0.0)
+
+        def publish():
+            """Save, and pass the optima on if the best has risen."""
+            nonlocal published
+            if state:
+                save_state(state, n, found)
+            if on_better and top() > published:
+                published = top()
+                on_better(sorted(found.values(), key=lambda s: s["minimum"], reverse=True))
 
         def top():
             """The best quality saved, variants included."""
             return max(s["minimum"] for s in found.values())
 
-        def tick():
-            """Save and report once a minute, also while polishing."""
-            nonlocal last_save
-            if time.time() - last_save > 60:
-                if state:
-                    save_state(state, n, found)
-                last_save = time.time()
-                log(f"CVF{n:02d}: {runs} runs, {new} new optima, {len(found)} in all, "
-                    f"best {top():.4f}, {(time.time() - t0) / 60:.0f} min")
+        def report():
+            log(f"CVF{n:02d}: {runs} runs, {npol} polished, {nref} fine checks, {new} new optima, "
+                f"{len(found)} in all, best {top():.4f}, {(time.time() - t0) / 60:.0f} min")
 
-        refined = set()
+        def new_best(sel, key, how):
+            nonlocal best_sel, best_key
+            if best_key is None or key > best_key:
+                best_sel, best_key = sel, key
+                log(f"CVF{n:02d}: run {runs}: new best {key[0]:.4f} ({how})  {' '.join(_hexes(p.palette(sel)))}")
 
         def take(sel, key):
             """A polished optimum: keep it, its variants, and the best."""
-            nonlocal elite, best_sel, best_key, new
+            nonlocal elite, new
             polished.add(sel)
             new += add(sel, key)
+            mark(sel, "polished")
             if sel not in elite:
                 elite = sorted(elite + [sel], key=p.key, reverse=True)[:_ELITE]
             if best_key is None or key[0] >= _KEEP * best_key[0]:
@@ -528,62 +576,109 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
                 vs = p.variants(sel, fl) + (p.pair_variants(sel, fl) if p.gpu else [])
                 if vs:
                     new += sum(add(v, k) for v, k in zip(vs, p.keys(vs)))
-            if best_key is None or key > best_key:
-                best_sel, best_key = sel, key
-                log(f"CVF{n:02d}: run {runs}: new best {key[0]:.4f}  {' '.join(_hexes(p.palette(sel)))}")
+            new_best(sel, key, "polished")
+
+        def absorb(sels, keys):
+            """A batch of local optima of single moves."""
+            nonlocal runs, new
+            runs += len(sels)
+            for sel, key in dict(zip(sels, keys)).items():
+                new += add(sel, key)
+                new_best(sel, key, "single moves")
+                if sel not in polished:
+                    queue.append((key, sel))
 
         def starts():
             return [p.perturb(elite[int(rng.integers(len(elite)))], rng, k=int(rng.integers(1, 3)))
                     if elite and i % 2 else p.random(rng) for i in range(batch)]
 
+        def time_left():
+            return time.time() - t0 < seconds
+
         # Worker processes descend batches of palettes, each with its own GPU
         # context, so the GPU always has work while a process is on the CPU.
-        # This process polishes the good ones with pair moves meanwhile.
+        # This process polishes the good ones with pair moves meanwhile, and
+        # takes the finished batches between any two steps of its own, so
+        # that the workers never wait for it.
         workers = _fit_workers(workers, p, log, f"CVF{n:02d}")
         pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(n,)) if workers else None
         pending = collections.deque()
-        while True:
-            more = time.time() - t0 < seconds or (runs == 0 and not pending)  # at least one batch
+
+        def service(block=False):
+            """Take the finished batches (wait for one with ``block``), queue
+            new ones, and save and report once a minute."""
+            nonlocal last_save
             if pool is None:
-                if not more:
-                    break
-                ss = starts()
-                sels, keys = p.batch_descend(ss) if p.gpu else zip(*[p.descend(x, pairs=False) for x in ss])
+                if block:
+                    ss = starts()
+                    absorb(*(p.batch_descend(ss) if p.gpu else zip(*[p.descend(x, pairs=False) for x in ss])))
             else:
-                while more and len(pending) < 6 * workers:
+                while (time_left() or runs == 0) and len(pending) < 6 * workers:
                     pending.append(pool.apply_async(_batch_descend, (starts(),)))
-                if not pending or (not more and runs):  # time is up: queued batches are dropped
-                    break
-                sels, keys = pending.popleft().get()
-            runs += len(sels)
-            batch_best = sorted(dict(zip(sels, keys)).items(), key=lambda x: x[1], reverse=True)
-            for sel, key in batch_best:
-                new += add(sel, key)
-            for sel, key in batch_best:
-                if time.time() - t0 > seconds and best_key is not None:  # stop with the time limit too
-                    break
-                if sel in polished or (best_key is not None and key[0] < _POLISH * best_key[0]):
+                while pending and (block or pending[0].ready()):
+                    absorb(*pending.popleft().get())
+                    block = False
+            if time.time() - last_save > 60:
+                report()
+                publish()
+                last_save = time.time()
+
+        def next_polish():
+            """The best queued palette worth pair moves, or None."""
+            while queue:
+                queue.sort(key=lambda x: x[0])
+                key, sel = queue.pop()
+                if sel in polished:
                     continue
-                polished.add(sel)
-                take(*p.descend(sel))  # pair moves
-                tick()
-            # The fine check of every elite palette not checked yet.
-            while refine and best_key is not None and time.time() - t0 < seconds:
-                todo = [s for s in elite if s not in refined]
-                if not todo:
-                    break
-                refined.add(todo[0])
-                sel, key, better = p.refine(todo[0], p.key(todo[0]), deadline=t0 + seconds,
-                                            log=lambda m: log(f"CVF{n:02d}: {m}"), tick=tick)
-                for s, k in better:
-                    new += add(s, k)
-                refined.add(sel)
-                take(sel, key)
-            tick()
+                if best_key is not None and key[0] < _POLISH * best_key[0]:
+                    queue.clear()  # the rest are worse still
+                    return None
+                return sel
+            return None
+
+        if pool is not None:
+            service()
+        # Order of the work: the fine check of the best palette as soon as it
+        # has had pair moves, then the pair moves of the queue, best first,
+        # then the fine check of the other elite palettes.  Batches are taken
+        # between any two of these.
+        try:
+            while runs == 0 or time_left():  # at least one batch
+                todo = [s for s in elite if s not in refined] if refine and time_left() else []
+                first = todo and todo[0] == elite[0] and elite[0] in polished
+                sel = next_polish() if time_left() and not first else None
+                if sel is not None:
+                    polished.add(sel)
+                    mark(sel, "polished")
+                    npol += 1
+                    take(*p.descend(sel))  # pair moves
+                elif todo:
+                    # The fine check of the best elite palette not checked yet.
+                    todo = todo[0]
+                    refined.add(todo)
+                    nref += 1
+                    sel, key, better = p.refine(todo, p.key(todo), deadline=t0 + seconds,
+                                                log=lambda m: log(f"CVF{n:02d}: {m}"), tick=service)
+                    for s, k in better:
+                        new += add(s, k)
+                    if time.time() < t0 + seconds:  # a check cut off by the time limit is done again
+                        mark(todo, "refined")
+                        refined.add(sel)
+                        mark(sel, "refined")
+                    take(sel, key)
+                else:
+                    service(block=True)
+                    continue
+                service()
+        except KeyboardInterrupt:
+            log(f"CVF{n:02d}: stopped by Ctrl+C")
         if pool is not None:
             pool.terminate()
             pool.join()
-        log(f"CVF{n:02d}: {runs} runs, {new} new optima, {len(found)} in all, best {top():.4f}")
+        log(f"CVF{n:02d}: {runs} runs, {npol} polished, {nref} fine checks, {new} new optima, "
+            f"{len(found)} in all, best {top():.4f}")
+        publish()
+        return sorted(found.values(), key=lambda s: s["minimum"], reverse=True)
     if state:
         save_state(state, n, found)
     return sorted(found.values(), key=lambda s: s["minimum"], reverse=True)
@@ -593,10 +688,12 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
 # Assortment
 
 
-def assortment(optima, ratio=0.9, spread=10.0, limit=None) -> list[np.ndarray]:
+def assortment(optima, ratio=0.9, spread=10.0, limit=ASSORTMENT, colors=2) -> list[np.ndarray]:
     """The best palette and the next ones within ``ratio`` of it that differ
     from every palette above them by at least ``spread`` dE2000 (normal
-    vision) in at least one colour.  Ranked by ``bruteforce.palette_key``."""
+    vision) in at least ``colors`` colours (or in all the free colours, if
+    there are fewer), at most ``limit`` palettes.  Ranked by
+    ``bruteforce.palette_key``."""
     if not optima:
         return []
     pals = [np.array([[int(h[i : i + 2], 16) for i in (0, 2, 4)] for h in s["hex"]], np.uint8) for s in optima]
@@ -606,12 +703,13 @@ def assortment(optima, ratio=0.9, spread=10.0, limit=None) -> list[np.ndarray]:
     keys = bf.palette_key(labs)
     order = np.array(sorted(range(len(pals)), key=lambda i: tuple(keys[i]), reverse=True))
     normal = labs[order, 0]  # (k, n, 3), best first
-    near = np.zeros(len(order), bool)  # within `spread` of a chosen palette in every colour
+    need = min(colors, max(1, normal.shape[1] - 2))  # black and white never differ
+    near = np.zeros(len(order), bool)  # too close to a chosen palette
     chosen: list[int] = []
     while not near.all() and not (limit and len(chosen) >= limit):
         f = int(np.argmin(near))  # the best palette not near any chosen one
         chosen.append(int(order[f]))
-        near |= color.delta_e_2000(normal, normal[f][None]).max(axis=1) < spread
+        near |= (color.delta_e_2000(normal, normal[f][None]) >= spread).sum(axis=1) < need
     return [pals[i] for i in chosen]
 
 
@@ -625,6 +723,11 @@ def write_level(out, n: int, palettes) -> dict:
     name = f"cvf{n:02d}"
     d = pathlib.Path(out) / name
     d.mkdir(parents=True, exist_ok=True)
+    for old in d.glob(f"{name}-*.*"):  # palettes of an earlier, larger assortment
+        old.unlink()
+    for v in ("protanopia", "deuteranopia", "tritanopia"):
+        for old in (d / v).glob(f"{name}-*.png"):
+            old.unlink()
     reports = []
     rows = []
     # Every palette of a size has the same grey levels, so achromatopsia
@@ -672,6 +775,10 @@ def main(argv=None) -> int:
     ap.add_argument("-r", "--ratio", type=float, default=0.9, help="assortment: fraction of the best (default 0.9)")
     ap.add_argument("-sp", "--spread", type=float, default=10.0,
                     help="assortment: least dE2000 to every better palette in one colour (default 10)")
+    ap.add_argument("-dc", "--differ", type=int, default=2,
+                    help="assortment: colours that differ by the spread (default 2)")
+    ap.add_argument("-l", "--limit", type=int, default=ASSORTMENT,
+                    help=f"assortment: most palettes per size (default {ASSORTMENT})")
     ap.add_argument("-ws", "--write-only", action="store_true", help="do not search, write the saved optima")
     ap.add_argument("-w", "--workers", type=int, default=6,
                     help="processes that feed the GPU, 0 to search in this process only (default 6)")
@@ -685,15 +792,22 @@ def main(argv=None) -> int:
     log = lambda m: print(bf.stamp(m), file=sys.stderr, flush=True)  # noqa: E731
     for n in _parse_sizes(args.sizes):
         state = out / f"cvf{n:02d}.optima.json"
+
+        def publish(optima, n=n):
+            """Write the level and the collection page."""
+            pals = assortment(optima, ratio=args.ratio, spread=args.spread, limit=args.limit,
+                              colors=args.differ)
+            write_level(out, n, pals)
+            cvfpage.write(out)
+            log(f"CVF{n:02d}: {len(pals)} palettes written, best {optima[0]['minimum']:.4f}")
+
         if args.write_only and n > 3:
-            optima = sorted(load_state(state).values(), key=lambda s: s["minimum"], reverse=True)
-        else:
-            optima = search(n, args.minutes * 60, state=state, seed=args.seed, log=log, workers=args.workers,
-                            refine=not args.no_refine)
-        pals = assortment(optima, ratio=args.ratio, spread=args.spread)
-        write_level(out, n, pals)
-        log(f"CVF{n:02d}: {len(pals)} palettes written, best {optima[0]['minimum']:.4f}")
-    cvfpage.write(out)
+            publish(sorted(load_state(state).values(), key=lambda s: s["minimum"], reverse=True))
+            continue
+        optima = search(n, args.minutes * 60, state=state, seed=args.seed, log=log, workers=args.workers,
+                        refine=not args.no_refine, on_better=publish)
+        if args.write_only or n <= 3 or not (out / f"cvf{n:02d}").is_dir():
+            publish(optima)
     return 0
 
 

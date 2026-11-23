@@ -90,6 +90,11 @@ From Python, `progress=True` prints the same, and a callable receives a `Progres
 With `checkpoint`, the progress is saved after each minute and at the end, one finished branch at a time.
 A run that is stopped resumes from the file, as long as the inputs are the same.
 
+With `deadline` (a `time.time()` value, from Python only), the search stops at that time, also in the middle of a branch, and returns the palettes found so far.
+They are valid palettes, but a better one may be in the part not searched; the log says how much of the search was done.
+Branches are searched in random order, so the part done is a fair sample.
+A branch cut off is not marked as done in the checkpoint, so the next run searches it again.
+
 ### Memory
 
 The search never takes the machine down:

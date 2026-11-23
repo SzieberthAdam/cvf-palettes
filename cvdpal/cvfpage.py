@@ -96,8 +96,9 @@ The search is a  local search  restarted many times  on the GPU:
 one or two colors are replaced at a time by the best ones of their
 gray levels,  as long as  the palette improves.  Ties are broken by
 the second smallest  difference,  then the third, and so on.  The
-assortment  lists the  palettes within 90% of the best that differ
-from every palette above them by at least 10 dE2000 in one color.
+assortment lists at most 20 palettes within 90% of the best, each
+differing  from every palette  above it by  at least 10 dE2000 in
+two colors.
 
 The reports  (click the dE2000 value)  list every pair in every
 vision.  The SIM links show how a palette looks in protanopia,

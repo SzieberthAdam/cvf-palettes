@@ -61,9 +61,15 @@ From N = 4 the search is a local search on the GPU, restarted many times: half o
   A combination counts as better if its quality is higher by more than 2·10⁻⁴; the exhaustive search keeps a margin of 10⁻⁴, and without this the ties at the same quality would flood it.
   A better tie-breaker at the same quality is left to the single and pair moves.
   Although 10¹⁴–10¹⁷ combinations are covered, one weak pair excludes most of them early, and on CVF09 a step takes 2–14 s.
+  With more levels the pruning is not enough: on CVF11 one step ran for many minutes without an end in sight, on a single processor core, and blocked the whole search.
+  So a step stops after 60 s (`FINE_SECONDS`) and keeps what it found; the branches of the exhaustive search run in random order, so the part done is a fair sample of the combinations.
+  The log says when a step is cut off.
   `-nr` turns the check off; the search without it is tagged `local-search-v1` in git.
 
 Every local optimum and variant is saved in `data/cvf/cvfNN.optima.json`, so a later run continues where the last one stopped.
+A saved palette that has had pair moves is marked `"polished": true`, one that has had the whole fine check `"refined": true`.
+A run starts from the 20 best saved palettes: those not marked get pair moves and the fine check first.
+Files from before these marks get them all again once, which matters because the first versions often ran out of time before the best palette had pair moves.
 
 The search is not exhaustive: it cannot prove that a better palette does not exist.
 On CVF05 every random start ended at the same optimum, 31.108.
@@ -89,6 +95,10 @@ That is 600 million vision-pairs per call, at about 3·10⁹ per second.
 
 Between two GPU calls a process still ranks the candidates on the processor, and the GPU waits meanwhile.
 So several worker processes descend batches at the same time, each with its own GPU context, while the main process polishes the good optima with pair moves.
+The main process takes the finished batches between any two steps of its own (one polished palette, one step of the fine check), and queues new ones, six per worker.
+Its own work goes in this order: the fine check of the best palette as soon as it has had pair moves, then the pair moves of the waiting palettes, best first, then the fine check of the other elite palettes.
+The first version polished every good palette of a batch and ran the fine check before it took the next batch: on CVF11 the whole hour went on the first batch, the log said "256 runs" all along, and the workers stood idle with their queues full.
+On CVF11 the new order did 6144 local searches, 35 pair-move descents and the fine check of the best palette in 10 minutes with 3 workers.
 Measured on CVF06 in 75 s runs (GPU load by `nvidia-smi`):
 
 | Worker processes | GPU load | Local searches |
@@ -110,9 +120,13 @@ The estimate is 150 MB plus 200 bytes per colour, and the log says when fewer wo
 
 ### Time limit and progress
 
-The search stops at the time limit (`-m`), also in the middle of polishing a batch, and the batches still queued for the workers are dropped.
+The search stops at the time limit (`-m`), also in the middle of a step of the fine check, and the batches still queued for the workers are dropped.
+A pair-move descent is not interrupted; on CVF11 that made the run end up to 40 s late.
+A fine check cut off by the time limit is not marked as done.
 A line is logged every minute, also while the main process polishes, and every line starts with the local date and time.
+It gives the local searches (runs), the pair-move descents (polished) and the fine checks started so far.
 The best value in the log is the best palette saved, variants included.
+A new best is logged with the moves that found it: `single moves` from a worker's batch, `polished` from the pair moves or the fine check of the main process.
 
 Process Explorer and the Task Manager show the same load as GPU engine utilisation; the Task Manager's default graph shows the 3D engine, and the OpenCL work appears under Compute.
 
@@ -121,9 +135,11 @@ Process Explorer and the Task Manager show the same load as GPU engine utilisati
 For each N the published assortment is:
 
 1. the best palette;
-2. then, in the order of the key, every palette that reaches at least 90 % of the best quality and differs from every palette above it by at least 10 dE2000 in normal vision in at least one colour.
+2. then, in the order of the key, every palette that reaches at least 90 % of the best quality and differs from every palette above it by at least 10 dE2000 in normal vision in at least two colours (in its one free colour for CVF03);
+3. at most 20 palettes.
 
-This is the rule of the old `generatemany.py`.
+The old `generatemany.py` asked for one colour only.
+With the many optima of the larger sizes that let in hundreds of palettes that differ in a single colour: 381 for CVF09 and 888 for CVF11.
 
 The assortments are smaller than on the old website (19 palettes of 4 and of 5 colours).
 This is the new tritanopia model, not the search: re-evaluated with the new models, only 6 of the old 19 CVF04 palettes reach 90 % of the new best, and none of the old CVF05 palettes does.
@@ -140,7 +156,9 @@ python -m cvdpal.cvf 2-8 --minutes 30
 | `-o` | `--out` | output directory (default `data/cvf`) |
 | `-m` | `--minutes` | search time per size (default 5) |
 | `-r` | `--ratio` | assortment: least fraction of the best (default 0.9) |
-| `-sp` | `--spread` | assortment: least difference to every better palette in one colour (default 10) |
+| `-sp` | `--spread` | assortment: least difference to every better palette in a colour (default 10) |
+| `-dc` | `--differ` | assortment: colours that differ by the spread (default 2) |
+| `-l` | `--limit` | assortment: most palettes per size (default 20) |
 | `-w` | `--workers` | processes that feed the GPU, 0 for none (default 6) |
 | `-ws` | `--write-only` | write the saved optima without searching |
 | `-nr` | `--no-refine` | no fine check of the best optima |
@@ -154,6 +172,11 @@ For each size, `data/cvf/cvfNN/` holds, like the old `cvf/cvfNN/` folders:
 - `cvfNN.txt`, `cvfNN.01x.png`, `.08x.png`, `.32x.png`: all palettes of the size.
 
 `data/cvf/cvf-palette-coll.html` is the counterpart of <https://adam.szieberth.hu/colors/cvf-palette-coll.html>.
+
+A search writes its size and the collection page whenever its best quality has risen: at most once a minute during the search, and at the end.
+A search that found nothing better leaves them as they are, unless the folder is missing.
+Ctrl+C stops a search as the time limit does, so the optima are saved and the files written.
+`-ws` writes the saved optima without searching, for example after a change of the assortment options.
 Its links are relative to `data/cvf/`, except the links back to the main pages and the GRAYSCALE collection, which keep the paths of the website.
 
 ## Results
@@ -164,14 +187,15 @@ Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3`, `python -m cvdpal.cvf 6-
 |---|---|---|---|---|
 | CVF02 | 100.000 | 100.00 | | 1 |
 | CVF03 | 43.176 | 43.33 | exact, all 116,137 | 11 |
-| CVF04 | 35.449 | 35.64 | 101,888 | 6 |
-| CVF05 | 31.108 | 30.74 | 36,608 | 7 |
-| CVF06 | 28.442 | 27.23 | 77,824 | 35 |
-| CVF07 | 26.078 | 24.56 | 43,264 | 44 |
-| CVF08 | 24.392 | 23.13 | 45,568 | 163 |
-| CVF09 | 22.240 | | | 381 |
+| CVF04 | 35.449 | 35.64 | 101,888 | 2 |
+| CVF05 | 31.108 | 30.74 | 36,608 | 1 |
+| CVF06 | 28.442 | 27.23 | 77,824 | 7 |
+| CVF07 | 26.078 | 24.56 | 43,264 | 20 |
+| CVF08 | 24.392 | 23.13 | 45,568 | 20 |
+| CVF09 | 22.240 | | | 20 |
 
 The old values were measured with the old models, so the two columns are not directly comparable.
+The assortments are those of the rule of 2026-11-23 (two colours differ, at most 20); with one colour they were 6, 7, 35, 44, 163 and 381 palettes for CVF04–CVF09.
 CVF03 and CVF04 are exact: CVF03 by evaluating every colour, CVF04 because a pair move over its two free levels is the joint optimum.
 An exhaustive check of CVF04 on the GPU (`opencl.row_best` over all 8,535,361,626 pairs of the two free levels, in 3 s) gave the same best palette, 35.4494; 981 palettes are within 0.001 of it, and the full key ranks the same one first.
 CVF04 to CVF08 kept their best value from the first minutes; the rest of the time found tie-breaking improvements and alternatives for the assortment.

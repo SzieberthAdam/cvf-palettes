@@ -224,23 +224,34 @@ def _views(buf, layout):
 _W = {}
 
 
-def _init_worker(spec, mode, n, ratio, floor, best, cut, limit, sizes=None):
+def _init_worker(spec, mode, n, ratio, floor, best, cut, limit, sizes=None, deadline=None):
     from multiprocessing import shared_memory  # noqa: PLC0415
 
     name, size, layout = spec
     shm = shared_memory.SharedMemory(name=name)
     _W["shm"] = shm  # keep the mapping alive
     buf = np.ndarray((size,), dtype=np.float32, buffer=shm.buf)
-    _set_state(_views(buf, layout), mode, n, ratio, floor, best, cut, limit, sizes)
+    _set_state(_views(buf, layout), mode, n, ratio, floor, best, cut, limit, sizes, deadline)
 
 
-def _set_state(views, mode, n, ratio, floor, best, cut, limit, sizes=None):
-    _W.update(views=views, mode=mode, n=n, ratio=ratio, floor=floor, limit=limit, sizes=sizes)
+def _set_state(views, mode, n, ratio, floor, best, cut, limit, sizes=None, deadline=None):
+    _W.update(views=views, mode=mode, n=n, ratio=ratio, floor=floor, limit=limit, sizes=sizes,
+              deadline=deadline)
     for key, val in (("best", best), ("cut", cut)):
         if hasattr(val, "get_obj"):
             _W[key] = (val.get_obj(), val.get_lock())
         else:
             _W[key] = (val, None)
+
+
+class _Timeout(Exception):
+    """The deadline of the search has passed (``time.time()``)."""
+
+
+def _check_deadline():
+    d = _W.get("deadline")
+    if d is not None and time.time() > d:
+        raise _Timeout
 
 
 def _thr():
@@ -305,6 +316,7 @@ def _dfs_subset(chosen, m, cand, cm, out, lo=0, hi=None):
         return
     stop = len(cand) - need + 1
     for k in range(lo, stop if hi is None else min(hi, stop)):
+        _check_deadline()
         thr = _thr()
         mk = min(m, float(cm[k]))
         if mk < thr:
@@ -337,6 +349,7 @@ def _dfs_product(chosen, m, domains, out):
             _record(prefix, cand, np.minimum(m, cm), out)
             return
         for k in range(len(cand)):
+            _check_deadline()
             thr = _thr()
             mk = min(m, float(cm[k]))
             if mk < thr:
@@ -358,10 +371,26 @@ def _dfs_product(chosen, m, domains, out):
 
 
 def _run_task(task):
-    """Run one branch; returns (task, stored palettes, seconds)."""
+    """Run one branch; returns (task, stored palettes, seconds, complete).
+
+    A branch stopped by the deadline is not complete: its palettes are
+    valid, but the branch may hold better ones.
+    """
     t0 = time.perf_counter()
     out = []
     _W["rows"] = 0
+    try:
+        _search_task(task, out)
+        complete = True
+    except _Timeout:
+        complete = False
+    thr = _thr()
+    out = [(p, l[s >= thr], s[s >= thr]) for p, l, s in out if (s >= thr).any()]
+    return task, out, time.perf_counter() - t0, complete
+
+
+def _search_task(task, out):
+    _check_deadline()
     if _W["mode"] == "subset":
         # Branch: the colours of ``prefix``, then the next colour among
         # positions lo:hi of the colours after the last one in ``prefix``.
@@ -389,12 +418,9 @@ def _run_task(task):
             bcm = _block(a, b, c, bc)
             keep = bcm >= thr
             if not keep.any():
-                return task, [], time.perf_counter() - t0
+                return
             domains[b] = (bc[keep], bcm[keep])
         _dfs_product({a: c}, float("inf"), domains, out)
-    thr = _thr()
-    out = [(p, l[s >= thr], s[s >= thr]) for p, l, s in out if (s >= thr).any()]
-    return task, out, time.perf_counter() - t0
 
 
 # --------------------------------------------------------------------------
@@ -608,7 +634,7 @@ class _Reporter:
 
 
 def _drive(mode, packed, tasks, weights, n, ratio, floor, best0, workers, checkpoint, sig,
-           reporter, limit, sizes=None):
+           reporter, limit, sizes=None, deadline=None):
     import multiprocessing as mp  # noqa: PLC0415
 
     wmap = dict(zip(tasks, weights))
@@ -655,10 +681,11 @@ def _drive(mode, packed, tasks, weights, n, ratio, floor, best0, workers, checkp
                         fraction=done_w / total_w if total_w else 1.0, elapsed=now - t0,
                         remaining=remaining, best=best.value, kept=state["rows"])
 
-    def absorb(task, out, best, cut, lock):
+    def absorb(task, out, best, cut, lock, complete=True):
         nonlocal done_w, last_save
-        done.add(task)
-        done_w += wmap[task]
+        if complete:  # a branch cut off by the deadline is done again on resume
+            done.add(task)
+            done_w += wmap[task]
         stored.extend(out)
         state["rows"] += _rows(out)
         now = time.monotonic()
@@ -684,29 +711,33 @@ def _drive(mode, packed, tasks, weights, n, ratio, floor, best0, workers, checkp
     # Start in this process.  Starting worker processes costs seconds on
     # Windows, so they are started only if the search is not over by then.
     best, cut = mp.RawValue("d", best0), mp.RawValue("d", cut0)
-    _set_state(packed.views, mode, n, ratio, floor, best, cut, limit, sizes)
+    _set_state(packed.views, mode, n, ratio, floor, best, cut, limit, sizes, deadline)
     k = 0
-    while k < len(todo) and (workers == 1 or time.monotonic() - t0 < _SOLO_SECONDS):
-        t, out, _ = _run_task(todo[k])
-        absorb(t, out, best, cut, None)
+    late = lambda: deadline is not None and time.time() > deadline  # noqa: E731
+    while k < len(todo) and not late() and (workers == 1 or time.monotonic() - t0 < _SOLO_SECONDS):
+        t, out, _, complete = _run_task(todo[k])
+        absorb(t, out, best, cut, None, complete)
         k += 1
-    if k < len(todo):
+    if k < len(todo) and not late():
         reporter.log(f"starting {workers} processes for the remaining {len(todo) - k} branches")
         ctx = mp.get_context("spawn")
         best, cut = ctx.Value("d", best.value), ctx.Value("d", cut.value)
-        args = (packed.spec(), mode, n, ratio, floor, best, cut, limit, sizes)
+        args = (packed.spec(), mode, n, ratio, floor, best, cut, limit, sizes, deadline)
         with ProcessPoolExecutor(workers, mp_context=ctx, initializer=_init_worker,
                                  initargs=args) as ex:
             futs = [ex.submit(_run_task, t) for t in todo[k:]]
-            for fut in as_completed(futs):
-                t, out, _ = fut.result()
-                absorb(t, out, best, cut, cut.get_lock())
+            for fut in as_completed(futs):  # past the deadline, the branches return at once
+                t, out, _, complete = fut.result()
+                absorb(t, out, best, cut, cut.get_lock(), complete)
     best_v, cut_v = best.value, cut.value
     thr = max(ratio * best_v, floor) - _MARGIN
     stored[:] = [(p, l[s >= thr], s[s >= thr]) for p, l, s in stored if (s >= thr).any()]
     state["rows"] = _rows(stored)
     save(best, cut)
-    reporter.update(snapshot(best, final=True), final=True)
+    if len(done) < len(tasks):
+        reporter.log(f"stopped at the deadline: {len(done)}/{len(tasks)} branches done, "
+                     f"{done_w / total_w:.1%} of the search")
+    reporter.update(snapshot(best, final=len(done) == len(tasks)), final=True)
     if thr <= cut_v:
         raise OverflowError(f"more than {limit} palettes reach the threshold; "
                             "raise ratio, floor or max_results")
@@ -799,7 +830,8 @@ def _workers(workers):
 
 def search_subset(colors, n: int, visions=cvd.VISIONS, ratio: float = 1.0, floor: float = 0.0,
                   workers: int | None = None, checkpoint: str | None = None,
-                  progress=False, max_results: int = 100_000, **sim) -> list[Result]:
+                  progress=False, max_results: int = 100_000, deadline: float | None = None,
+                  **sim) -> list[Result]:
     """Choose ``n`` of ``colors`` that are as distinguishable as possible.
 
     ``visions`` takes names or letter codes (see ``parse_visions``).
@@ -811,6 +843,11 @@ def search_subset(colors, n: int, visions=cvd.VISIONS, ratio: float = 1.0, floor
     ascending positions in ``colors``.  Raises ``OverflowError`` if more than
     ``max_results`` palettes qualify, and ``MemoryError`` up front if the
     difference table would not fit in the free memory.
+
+    With ``deadline`` (a ``time.time()`` value) the search stops at that
+    time and returns what it found so far: then the results are valid
+    palettes, but not necessarily the best ones.  A checkpoint keeps the
+    unfinished branches for the next run.
     """
     colors = np.asarray(colors, dtype=np.uint8).reshape(-1, 3)
     visions = parse_visions(visions)
@@ -832,7 +869,7 @@ def search_subset(colors, n: int, visions=cvd.VISIONS, ratio: float = 1.0, floor
         tasks, weights = _subset_tasks(m, n)
         sig = _signature("subset-v2", colors, n, visions, ratio, floor, sorted(sim.items()))
         stored = _drive("subset", packed, tasks, weights, n, ratio, floor, best0, w,
-                        checkpoint, sig, rep, max_results)
+                        checkpoint, sig, rep, max_results, deadline=deadline)
     finally:
         packed.close()
     rep.log("ranking the results")
@@ -843,7 +880,8 @@ def search_subset(colors, n: int, visions=cvd.VISIONS, ratio: float = 1.0, floor
 
 def search_product(lists, visions=cvd.VISIONS, ratio: float = 1.0, floor: float = 0.0,
                    workers: int | None = None, checkpoint: str | None = None,
-                   progress=False, max_results: int = 100_000, **sim) -> list[Result]:
+                   progress=False, max_results: int = 100_000, deadline: float | None = None,
+                   **sim) -> list[Result]:
     """Choose one colour from each list so that they are as distinguishable as possible.
 
     Returns every combination whose quality is at least ``ratio`` times the
@@ -874,7 +912,7 @@ def search_product(lists, visions=cvd.VISIONS, ratio: float = 1.0, floor: float 
         tasks, weights = _product_tasks(sizes)
         sig = _signature("product-v2", *lists, visions, ratio, floor, sorted(sim.items()))
         stored = _drive("product", packed, tasks, weights, n, ratio, floor, best0, w, checkpoint,
-                        sig, rep, max_results, sizes)
+                        sig, rep, max_results, sizes, deadline)
     finally:
         packed.close()
     rep.log("ranking the results")

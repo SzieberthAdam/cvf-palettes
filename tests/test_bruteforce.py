@@ -1,4 +1,7 @@
 import itertools
+import os
+import tempfile
+import time
 import unittest
 
 import numpy as np
@@ -92,6 +95,16 @@ class Product(unittest.TestCase):
     def test_parallel(self):
         res = bf.search_product(self.lists, ("normal", "deuteranopia"), ratio=0.8, workers=2)
         self.assertEqual([r.indices for r in res], self.reference(0.8, ("normal", "deuteranopia")))
+
+    def test_deadline(self):
+        # Past the deadline nothing is searched; the checkpoint keeps every
+        # branch for the next run, which finishes the search.
+        with tempfile.TemporaryDirectory() as d:
+            ck = os.path.join(d, "ck.pkl")
+            res = bf.search_product(self.lists, VISIONS, workers=1, checkpoint=ck, deadline=time.time() - 1)
+            self.assertEqual(res, [])
+            res = bf.search_product(self.lists, VISIONS, workers=1, checkpoint=ck, deadline=time.time() + 600)
+            self.assertEqual([r.indices for r in res], self.reference(1.0))
 
 
 class Visions(unittest.TestCase):
