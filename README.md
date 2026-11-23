@@ -38,7 +38,7 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
 | CVD simulation | Done; Machado matches the old CLUTs bit for bit; Brettel for tritanopia, no clipping |
 | Exhaustive palette search | Done, general tool: subset and per-list modes, any set of visions |
 | CIEDE2000 on the GPU | Done, OpenCL through ctypes, about 1000 times NumPy on one core |
-| CVF palettes 2–9 | Done, local search on the GPU; collection page like the website's |
+| CVF palettes 2–11 | Done, local search on the GPU; collection page like the website's |
 
 ## Layout
 
@@ -55,7 +55,7 @@ cvdpal/            Python package
   io.py            JASC-PAL, HEX and PNG palette files
   haldclut.py      Hald CLUT export/import for external tools
 data/grayscale/    GRAYSCALE palettes 2–16 (generated)
-data/cvf/          CVF palettes 2–9 and their collection page (generated)
+data/cvf/          CVF palettes 2–11, their optima and their collection page (generated)
 docs/              method documentation
 tests/             unit tests
 ```
@@ -82,9 +82,50 @@ python -m cvdpal.cvd clut
 
 The last two commands export the grey conversion and the CVD simulations as Hald CLUT images, for use with ImageMagick (`magick in.png gray.png -hald-clut out.png`), G'MIC or GIMP.
 
+## CVF search
+
+One command both starts and continues the search of a size, for example CVF11 for an hour:
+
 ```bash
-python -m cvdpal.cvf 2-9 --minutes 30
+python -m cvdpal.cvf 11 --minutes 60
 ```
+
+On Windows, [do.bat](do.bat) does the same from any folder: `do.bat 11 60`.
+Its first two arguments are the sizes and the minutes, and it passes the rest on, for example `do.bat 4-11 30 -w 4`.
+
+Every optimum found is saved in `data/cvf/cvf11.optima.json`, so the same command run again continues where the last run stopped.
+Several shorter runs add up much like one long run; each start costs about a minute before the first results.
+The run starts from the best saved palettes, and those that have not yet had the pair moves or the fine check get them first.
+
+The search writes `data/cvf/cvf11/` and the collection page by itself whenever its best value rises.
+Ctrl+C stops it safely: the optima are saved and the files written.
+
+Several sizes run one after the other, each for the given time:
+
+```bash
+python -m cvdpal.cvf 4-11 --minutes 30
+```
+
+The exhaustive search checks every palette of a size and proves the best one; it continues where it stopped, and `--minutes 0` sets no time limit:
+
+```bash
+python -m cvdpal.cvf 4-5 -bf --minutes 0
+```
+
+It starts from the best saved palette, so it needs a local search first.
+By default it checks down to 90 % of the best; `-fl` gives the threshold in dE2000, for example the value of the weakest palette shown: `python -m cvdpal.cvf 5 -bf --minutes 0 -fl 27.416076`.
+On a terminal it shows the share done and the time left.
+With `do.bat`: `do.bat 4-5 0 -bf`.
+
+To rewrite the files from the saved optima without searching, for example after changing the assortment options (`-r`, `-sp`, `-dc`, `-l`, `-al`):
+
+```bash
+python -m cvdpal.cvf 2-11 -ws
+```
+
+The search runs 6 worker processes that feed the GPU (`-w`), fewer if the free memory is short.
+Run one search at a time: two at once can run the machine out of memory.
+All options are in [docs/cvf.md](docs/cvf.md#output).
 
 ## Exhaustive palette search
 

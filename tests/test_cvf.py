@@ -36,11 +36,16 @@ class AssortmentTest(unittest.TestCase):
         c = [list(x) for x in a]
         c[1] = [120, 0, 200]
         bad = [[0, 0, 0], [10, 10, 10], [20, 20, 20], [30, 30, 30], [255, 255, 255]]
-        got = cvf.assortment(self.optima([a, b, c, bad]))
+        got = cvf.assortment(self.optima([a, b, c, bad]), at_least=1)
         got = [p.tolist() for p in got]
         self.assertEqual(got[0], a)
         self.assertNotIn(b, got)
         self.assertNotIn(bad, got)
+        # Too few within 90 %: the next ones below fill up, by the same rule.
+        got = [p.tolist() for p in cvf.assortment(self.optima([a, b, c, bad]), at_least=4)]
+        self.assertEqual(got[0], a)
+        self.assertIn(bad, got)
+        self.assertNotIn(b, got)
 
     def test_two_colours_differ_and_limit(self):
         a = [[0, 0, 0], [0, 1, 229], [119, 119, 119], [255, 149, 24], [255, 255, 255]]
@@ -116,3 +121,14 @@ def normal_de(lab, ref):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_exhaust_finds_cvf04_optimum(self):
+        # The proven CVF04 optimum: its row colour leads to its partner.
+        p = cvf.Problem(4)
+        _, rows, cols = p.bf_plan()
+        r = int(np.flatnonzero((p.colors[rows] == [0xE3, 0x7E, 0x00]).all(axis=1))[0])
+        res = p.exhaust([r], 35.0, 0.9)
+        self.assertEqual(len(res), 1)
+        sel, q = res[0]
+        self.assertEqual(p.colors[cols][sel[cols]].tolist(), [0x00, 0x36, 0xFF])
+        self.assertAlmostEqual(q, 35.4494, places=3)

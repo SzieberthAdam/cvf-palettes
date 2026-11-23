@@ -130,13 +130,50 @@ A new best is logged with the moves that found it: `single moves` from a worker'
 
 Process Explorer and the Task Manager show the same load as GPU engine utilisation; the Task Manager's default graph shows the 3D engine, and the OpenCL work appears under Compute.
 
+## Exhaustive search
+
+`-bf` checks every palette of a size instead of the local search, and so proves the best quality.
+It needs the saved optima of a local search, whose best gives the starting threshold.
+
+The two largest levels are solved together on the GPU: `opencl.row_best` finds, for every colour of one, its best partner in the other.
+The other levels are enumerated, the smallest first.
+Each colour chosen removes from the remaining levels the colours closer to it than the threshold, 90 % of the best quality (`-r`), and black and white do the same at the start.
+A palette of quality q survives every step below q, so nothing better than the threshold is missed.
+The threshold rises with the best palette found.
+`-fl` sets a fixed threshold instead, in dE2000: the value of the weakest palette shown (the 4th, when fewer than 4 reach 90 %) makes the search cover everything that could enter the assortment.
+
+From every combination of the enumerated colours the best palette is kept, if it reaches the threshold; with two free levels (CVF04) the best palette of every colour of the larger level.
+Within one combination the rows are taken from the largest limit down, and the search stops when no row left can beat the best one found.
+Every palette found is added to the optima and marked `"bruteforce": true`; ties at the same quality are broken by `row_best`, not by the full key.
+
+The colours of the first enumerated level (the larger level for CVF04) are split into tasks of 16, run by the worker processes in random order.
+Each task covers the same number of palettes, so the share done is a fair sample and the estimate of the time left is honest.
+On a terminal the progress line is refreshed every 2 s; a log line is written every minute.
+The tasks done are saved every minute and at the end in `data/cvf/cvfNN.bruteforce.json`, with `"complete": true` once all are done.
+The file also records the threshold; a run with another threshold starts the tasks again.
+The time limit (`-m`, 0 for none) and Ctrl+C stop the search; the same command continues it.
+
+| Size | Palettes | Time | Result |
+|---|---|---|---|
+| CVF03 | 116,137 | seconds | exact anyway, every palette evaluated |
+| CVF04 | 8.5·10⁹ | 69 s down to 29.786009 | 35.449383 is the optimum; the assortment stays the same |
+| CVF05 | 6.1·10¹⁴ | 46 minutes down to 27.416076 | 31.108307 is the optimum; two new palettes of 27.594876 enter the assortment |
+
+Both were run on 2026-11-23 with 6 workers, down to the weakest palette shown (`-fl`).
+
+The search grows with every level: each enumerated level multiplies the leaves by the colours that survive the pruning.
+
 ## Assortment
 
 For each N the published assortment is:
 
 1. the best palette;
 2. then, in the order of the key, every palette that reaches at least 90 % of the best quality and differs from every palette above it by at least 10 dE2000 in normal vision in at least two colours (in its one free colour for CVF03);
-3. at most 20 palettes.
+3. at most 20 palettes;
+4. at least 4 palettes: if fewer reach 90 %, the next ones below it fill up the assortment by the same rule.
+
+The fillers come from the saved optima, which are kept from about 85 % of the best.
+On 2026-11-23 the fillers were 89.9 % and 84.0 % of the best for CVF04, and 88.1–88.4 % for CVF05 (three of them).
 
 The old `generatemany.py` asked for one colour only.
 With the many optima of the larger sizes that let in hundreds of palettes that differ in a single colour: 381 for CVF09 and 888 for CVF11.
@@ -159,9 +196,12 @@ python -m cvdpal.cvf 2-8 --minutes 30
 | `-sp` | `--spread` | assortment: least difference to every better palette in a colour (default 10) |
 | `-dc` | `--differ` | assortment: colours that differ by the spread (default 2) |
 | `-l` | `--limit` | assortment: most palettes per size (default 20) |
+| `-al` | `--at-least` | assortment: fewest palettes per size, below the ratio if need be (default 4) |
 | `-w` | `--workers` | processes that feed the GPU, 0 for none (default 6) |
 | `-ws` | `--write-only` | write the saved optima without searching |
 | `-nr` | `--no-refine` | no fine check of the best optima |
+| `-bf` | `--bruteforce` | exhaustive search instead of the local search |
+| `-fl` | `--floor` | exhaustive search: fixed threshold in dE2000 (default: the ratio of the best) |
 
 For each size, `data/cvf/cvfNN/` holds, like the old `cvf/cvfNN/` folders:
 
@@ -187,15 +227,15 @@ Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3`, `python -m cvdpal.cvf 6-
 |---|---|---|---|---|
 | CVF02 | 100.000 | 100.00 | | 1 |
 | CVF03 | 43.176 | 43.33 | exact, all 116,137 | 11 |
-| CVF04 | 35.449 | 35.64 | 101,888 | 2 |
-| CVF05 | 31.108 | 30.74 | 36,608 | 1 |
+| CVF04 | 35.449 | 35.64 | 101,888 | 4 |
+| CVF05 | 31.108 | 30.74 | 36,608 | 4 |
 | CVF06 | 28.442 | 27.23 | 77,824 | 7 |
 | CVF07 | 26.078 | 24.56 | 43,264 | 20 |
 | CVF08 | 24.392 | 23.13 | 45,568 | 20 |
 | CVF09 | 22.240 | | | 20 |
 
 The old values were measured with the old models, so the two columns are not directly comparable.
-The assortments are those of the rule of 2026-11-23 (two colours differ, at most 20); with one colour they were 6, 7, 35, 44, 163 and 381 palettes for CVF04–CVF09.
+The assortments are those of the rule of 2026-11-23 (two colours differ, at least 4, at most 20); with one colour they were 6, 7, 35, 44, 163 and 381 palettes for CVF04–CVF09.
 CVF03 and CVF04 are exact: CVF03 by evaluating every colour, CVF04 because a pair move over its two free levels is the joint optimum.
 An exhaustive check of CVF04 on the GPU (`opencl.row_best` over all 8,535,361,626 pairs of the two free levels, in 3 s) gave the same best palette, 35.4494; 981 palettes are within 0.001 of it, and the full key ranks the same one first.
 CVF04 to CVF08 kept their best value from the first minutes; the rest of the time found tie-breaking improvements and alternatives for the assortment.

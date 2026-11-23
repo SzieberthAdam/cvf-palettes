@@ -87,6 +87,8 @@ Built as agreed with the user; see [docs/cvf.md](docs/cvf.md) for the method and
 - The main process takes the workers' batches between any two of its own steps, and a step of the fine check stops after 60 s.
   Before this (2026-11-23), CVF10 and CVF11 runs spent their whole time on the first batch, and the best palettes of every size may have missed the pair moves or the fine check.
   The optima files now mark `polished` and `refined`; a new run of a size gives the unmarked best 20 both, once.
+- `-bf` is the exhaustive search of a size (docs/cvf.md, Exhaustive search); it marks its palettes `bruteforce` and keeps its progress in `cvfNN.bruteforce.json`.
+  CVF04 (35.449383) and CVF05 (31.108307) are proven, down to their weakest palette shown; CVF03 is exact anyway.
 
 The original plan:
 
