@@ -36,6 +36,7 @@ import json
 import math
 import multiprocessing as mp
 import pathlib
+import shutil
 import signal
 import sys
 import time
@@ -43,7 +44,7 @@ import time
 import numpy as np
 
 from . import bruteforce as bf
-from . import color, cvd, gray, grayscale, opencl
+from . import color, gray, grayscale, opencl
 from . import io as pio
 
 #: The visions the colours are optimised for.  Achromatopsia is fixed by
@@ -996,29 +997,22 @@ def write_level(out, n: int, palettes) -> dict:
     name = f"cvf{n:02d}"
     d = pathlib.Path(out) / name
     d.mkdir(parents=True, exist_ok=True)
-    # palettes of an earlier, larger assortment, and the old cvfNN-0001 names
-    for pat in (f"{name}-*.*", f"{name}.[0-9][0-9].*", "*x.png"):  # and the enlarged images
+    # palettes of an earlier, larger assortment, the old cvfNN-0001 names
+    # and the enlarged images
+    for pat in (f"{name}-*.*", f"{name}.[0-9][0-9].*", "*x.png"):
         for old in d.glob(pat):
             old.unlink()
-        for v in ("protanopia", "deuteranopia", "tritanopia"):
-            for old in (d / v).glob(pat):
-                old.unlink()
+    # the simulated images are no longer written: the reports hold the colours
+    for v in ("protanopia", "deuteranopia", "tritanopia", "achromatopsia"):
+        if (d / v).is_dir():
+            shutil.rmtree(d / v)
     reports = []
     rows = []
-    # Every palette of a size has the same grey levels, so achromatopsia
-    # sees them all alike: one image per size.
-    (d / "achromatopsia").mkdir(exist_ok=True)
-    for old in (d / "achromatopsia").glob("*.png"):
-        old.unlink()
-    pio.write_png(d / "achromatopsia" / f"{name}.png", cvd.vision_srgb8(palettes[0], "achromatopsia"))
     for r, pal in enumerate(palettes, 1):
         base = d / f"{name}.{r:02d}"
         pio.write_hex(d / f"{base.name}.hex", pal)
         pio.write_pal(d / f"{base.name}.pal", pal)
         pio.write_png(d / f"{base.name}.png", pal)
-        for v in ("protanopia", "deuteranopia", "tritanopia"):
-            (d / v).mkdir(exist_ok=True)
-            pio.write_png(d / v / f"{base.name}.png", cvd.vision_srgb8(pal, v))
         rep = bf.report(pal, VISIONS, rank=r, show=SHOW)
         (d / f"{base.name}.txt").write_text(rep, encoding="utf-8", newline="\n")
         reports.append(rep)

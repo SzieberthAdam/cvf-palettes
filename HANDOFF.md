@@ -83,7 +83,7 @@ Built as agreed with the user; see [docs/cvf.md](docs/cvf.md) for the method and
 - Optimised for normal vision, protanopia, deuteranopia and tritanopia, equally; achromatopsia is fixed by the grey levels.
 - The user wants the GPU fully loaded, and checks it with Process Explorer.
   The search therefore runs 6 worker processes, each feeding the GPU with batches of 256 palettes.
-- The output is `data/cvf/cvfNN/`, like the old `cvf/cvfNN/` folders.
+- The output is the files of `data/cvf/cvfNN/`, with no subfolders: no simulated images per vision (the user's decision of 2026-12-05).
   The collection page (`cvf-palette-coll.html`) was dropped on 2026-12-05 (the user's decision).
 - A size shows at most 12 palettes, named CVFNN.01 to CVFNN.12 (the user's decision of 2026-12-05; before, CVFNN-0001).
   All within 90 % of the best if there are no more than 12, otherwise the winner and the 11 most different ones (docs/cvf.md, Assortment).
