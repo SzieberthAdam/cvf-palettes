@@ -21,7 +21,7 @@ Done and committed on `main`:
 | CVD simulation | [cvdpal/cvd.py](cvdpal/cvd.py) | [docs/cvd-simulation.md](docs/cvd-simulation.md) |
 | Exhaustive palette search | [cvdpal/bruteforce.py](cvdpal/bruteforce.py) | [docs/bruteforce.md](docs/bruteforce.md) |
 | CIEDE2000 on the GPU (OpenCL) | [cvdpal/opencl.py](cvdpal/opencl.py) | [docs/opencl.md](docs/opencl.md) |
-| CVF palettes 2–9 and their collection page | [cvdpal/cvf.py](cvdpal/cvf.py), [cvdpal/cvfpage.py](cvdpal/cvfpage.py) | [docs/cvf.md](docs/cvf.md) |
+| CVF palettes 2–16 | [cvdpal/cvf.py](cvdpal/cvf.py) | [docs/cvf.md](docs/cvf.md) |
 
 Not started:
 
@@ -83,7 +83,10 @@ Built as agreed with the user; see [docs/cvf.md](docs/cvf.md) for the method and
 - Optimised for normal vision, protanopia, deuteranopia and tritanopia, equally; achromatopsia is fixed by the grey levels.
 - The user wants the GPU fully loaded, and checks it with Process Explorer.
   The search therefore runs 6 worker processes, each feeding the GPU with batches of 256 palettes.
-- The output mirrors <https://adam.szieberth.hu/colors/cvf-palette-coll.html>: `data/cvf/cvf-palette-coll.html` and `data/cvf/cvfNN/`.
+- The output is `data/cvf/cvfNN/`, like the old `cvf/cvfNN/` folders.
+  The collection page (`cvf-palette-coll.html`) was dropped on 2026-12-05 (the user's decision).
+- A size shows at most 12 palettes, named CVFNN.01 to CVFNN.12 (the user's decision of 2026-12-05; before, CVFNN-0001).
+  All within 90 % of the best if there are no more than 12, otherwise the winner and the 11 most different ones (docs/cvf.md, Assortment).
 - The main process takes the workers' batches between any two of its own steps, and a step of the fine check stops after 60 s.
   Before this (2026-11-23), CVF10 and CVF11 runs spent their whole time on the first batch, and the best palettes of every size may have missed the pair moves or the fine check.
   The optima files now mark `polished` and `refined`; a new run of a size gives the unmarked best 20 both, once.

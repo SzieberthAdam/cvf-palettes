@@ -1,8 +1,8 @@
 # CVF palettes
 
-Implementation: [cvdpal/cvf.py](../cvdpal/cvf.py) (search) and [cvdpal/cvfpage.py](../cvdpal/cvfpage.py) (collection page).
+Implementation: [cvdpal/cvf.py](../cvdpal/cvf.py).
 Tests: [tests/test_cvf.py](../tests/test_cvf.py).
-Results: [data/cvf/](../data/cvf/), with the page [data/cvf/cvf-palette-coll.html](../data/cvf/cvf-palette-coll.html).
+Results: [data/cvf/](../data/cvf/).
 
 ## What a CVF palette is
 
@@ -140,7 +140,8 @@ The other levels are enumerated, the smallest first.
 Each colour chosen removes from the remaining levels the colours closer to it than the threshold, 90 % of the best quality (`-r`), and black and white do the same at the start.
 A palette of quality q survives every step below q, so nothing better than the threshold is missed.
 The threshold rises with the best palette found.
-`-fl` sets a fixed threshold instead, in dE2000: the value of the weakest palette shown (the 4th, when fewer than 4 reach 90 %) makes the search cover everything that could enter the assortment.
+`-fl` sets a fixed threshold instead, in dE2000.
+The default, 90 %, already covers every candidate of the assortment; a lower `-fl` matters only when fewer than 4 palettes reach 90 %.
 
 From every combination of the enumerated colours the best palette is kept, if it reaches the threshold; with two free levels (CVF04) the best palette of every colour of the larger level.
 Within one combination the rows are taken from the largest limit down, and the search stops when no row left can beat the best one found.
@@ -167,20 +168,21 @@ The search grows with every level: each enumerated level multiplies the leaves b
 
 For each N the published assortment is:
 
-1. the best palette;
-2. then, in the order of the key, every palette that reaches at least 90 % of the best quality and differs from every palette above it by at least 10 dE2000 in normal vision in at least two colours (in its one free colour for CVF03);
-3. at most 20 palettes;
-4. at least 4 palettes: if fewer reach 90 %, the next ones below it fill up the assortment by the same rule.
+1. the candidates are the palettes that reach at least 90 % of the best quality (`-r`);
+2. if there are fewer than 4, the next best ones fill up to 4 (`-al`); they come from the saved optima, which are kept from about 85 % of the best;
+3. if there are no more than 12 (`-l`), all of them are shown;
+4. otherwise the candidates are clustered by farthest-point (k-center) clustering: the best palette comes first, with every palette whose whole key equals it, then each next one is the candidate farthest from all palettes chosen so far, until 12; of equally far ones the better.
 
-The fillers come from the saved optima, which are kept from about 85 % of the best.
-On 2026-11-23 the fillers were 89.9 % and 84.0 % of the best for CVF04, and 88.1–88.4 % for CVF05 (three of them).
+The distance of two palettes is the mean dE2000 of their colours in normal vision.
+Every palette of a size has the same grey levels, so the colours of a level correspond.
+The 12 chosen are the centres of 12 clusters; the radius of this clustering is at most twice the smallest possible.
 
-The old `generatemany.py` asked for one colour only.
-With the many optima of the larger sizes that let in hundreds of palettes that differ in a single colour: 381 for CVF09 and 888 for CVF11.
+The palettes are shown best first and named CVFNN.01 to CVFNN.12 (files `cvfNN.01.hex` and so on).
 
-The assortments are smaller than on the old website (19 palettes of 4 and of 5 colours).
-This is the new tritanopia model, not the search: re-evaluated with the new models, only 6 of the old 19 CVF04 palettes reach 90 % of the new best, and none of the old CVF05 palettes does.
-`-r 0.85` gives larger assortments.
+On 2026-12-05 every size from CVF04 to CVF16 had hundreds or thousands of candidates (639 for CVF10, 45,403 for CVF05), so each shows 12.
+Many of them tie with the best on the smallest difference alone (20 for CVF09, 2,803 for CVF06), but only one on the whole key, so the winner is a single palette.
+
+Until 2026-12-05 the rule was different: the next best palettes within 90 % that differ from every palette above them by at least 10 dE2000 in two colours, at most 20, named CVFNN-0001 and so on.
 
 ## Output
 
@@ -193,9 +195,7 @@ python -m cvdpal.cvf 2-8 --minutes 30
 | `-o` | `--out` | output directory (default `data/cvf`) |
 | `-m` | `--minutes` | search time per size (default 5) |
 | `-r` | `--ratio` | assortment: least fraction of the best (default 0.9) |
-| `-sp` | `--spread` | assortment: least difference to every better palette in a colour (default 10) |
-| `-dc` | `--differ` | assortment: colours that differ by the spread (default 2) |
-| `-l` | `--limit` | assortment: most palettes per size (default 20) |
+| `-l` | `--limit` | assortment: most palettes per size (default 12) |
 | `-al` | `--at-least` | assortment: fewest palettes per size, below the ratio if need be (default 4) |
 | `-w` | `--workers` | processes that feed the GPU, 0 for none (default 6) |
 | `-ws` | `--write-only` | write the saved optima without searching |
@@ -205,19 +205,16 @@ python -m cvdpal.cvf 2-8 --minutes 30
 
 For each size, `data/cvf/cvfNN/` holds, like the old `cvf/cvfNN/` folders:
 
-- `cvfNN-0001.hex`, `.pal`, `.01x.png`, `.08x.png`, `.32x.png`: each palette;
-- `cvfNN-0001.txt`: its report ([bruteforce.md](bruteforce.md#palette-files-and-reports)), achromatopsia in parentheses;
+- `cvfNN.01.hex`, `.pal`, `.01x.png`, `.08x.png`, `.32x.png`: each palette, CVFNN.01 to CVFNN.12;
+- `cvfNN.01.txt`: its report ([bruteforce.md](bruteforce.md#palette-files-and-reports)), achromatopsia in parentheses;
 - `protanopia/`, `deuteranopia/`, `tritanopia/`: each palette as seen in that vision;
 - `achromatopsia/cvfNN.08x.png`: the palettes as seen in achromatopsia, one image for the size, since all of them have the same grey levels;
 - `cvfNN.txt`, `cvfNN.01x.png`, `.08x.png`, `.32x.png`: all palettes of the size.
 
-`data/cvf/cvf-palette-coll.html` is the counterpart of <https://adam.szieberth.hu/colors/cvf-palette-coll.html>.
-
-A search writes its size and the collection page whenever its best quality has risen: at most once a minute during the search, and at the end.
+A search writes its size whenever its best quality has risen: at most once a minute during the search, and at the end.
 A search that found nothing better leaves them as they are, unless the folder is missing.
 Ctrl+C stops a search as the time limit does, so the optima are saved and the files written.
 `-ws` writes the saved optima without searching, for example after a change of the assortment options.
-Its links are relative to `data/cvf/`, except the links back to the main pages and the GRAYSCALE collection, which keep the paths of the website.
 
 ## Results
 
@@ -235,7 +232,8 @@ Run on 2026-11-21 with `python -m cvdpal.cvf 2-5 -m 3`, `python -m cvdpal.cvf 6-
 | CVF09 | 22.240 | | | 20 |
 
 The old values were measured with the old models, so the two columns are not directly comparable.
-The assortments are those of the rule of 2026-11-23 (two colours differ, at least 4, at most 20); with one colour they were 6, 7, 35, 44, 163 and 381 palettes for CVF04–CVF09.
+The assortments in the last column are those of the rule of 2026-11-23 (two colours differ, at least 4, at most 20); with one colour they were 6, 7, 35, 44, 163 and 381 palettes for CVF04–CVF09.
+Since 2026-12-05 every size from CVF03 shows 12.
 CVF03 and CVF04 are exact: CVF03 by evaluating every colour, CVF04 because a pair move over its two free levels is the joint optimum.
 An exhaustive check of CVF04 on the GPU (`opencl.row_best` over all 8,535,361,626 pairs of the two free levels, in 3 s) gave the same best palette, 35.4494; 981 palettes are within 0.001 of it, and the full key ranks the same one first.
 CVF04 to CVF08 kept their best value from the first minutes; the rest of the time found tie-breaking improvements and alternatives for the assortment.

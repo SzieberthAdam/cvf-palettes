@@ -18,10 +18,10 @@ search on the GPU (see ``cvdpal.opencl``), restarted many times:
 * moves are accepted when they raise the ranking key of
   ``bruteforce.palette_key`` (the quality first, then the tie-breakers).
 
-Every local optimum found is kept.  The published assortment is the best
-palette and the next best ones that are at least ``ratio`` (0.9) of it and
-differ from every palette above them by at least ``spread`` (10) dE2000 in
-normal vision in at least one colour.
+Every local optimum found is kept.  The published assortment holds every
+palette within ``ratio`` (0.9) of the best, or, if there are more than 12,
+the best one and the 11 most different from it and from each other (see
+``assortment``).  They are named CVFNN.01, CVFNN.02, ... best first.
 
 Command line::
 
@@ -59,7 +59,7 @@ _POLISH = 0.97
 #: The best optima, which seed the perturbed restarts and get the fine check.
 _ELITE = 20
 #: The most palettes of one size in the assortment.
-ASSORTMENT = 20
+ASSORTMENT = 12
 #: The fewest palettes of one size in the assortment, below the ratio if need be.
 ASSORTMENT_MIN = 4
 #: The fine check of ``Problem.refine``: (within, cluster radius, most
@@ -943,39 +943,46 @@ def bruteforce(n: int, seconds: float, state, ratio=0.9, log=print, workers=6, p
 # Assortment
 
 
-def assortment(optima, ratio=0.9, spread=10.0, limit=ASSORTMENT, colors=2, at_least=ASSORTMENT_MIN) -> list[np.ndarray]:
-    """The best palette and the next ones within ``ratio`` of it that differ
-    from every palette above them by at least ``spread`` dE2000 (normal
-    vision) in at least ``colors`` colours (or in all the free colours, if
-    there are fewer), at most ``limit`` palettes.  If fewer than
-    ``at_least`` are within ``ratio``, the next ones below it fill up the
-    assortment, by the same rule.  Ranked by ``bruteforce.palette_key``."""
+def assortment(optima, ratio=0.9, limit=ASSORTMENT, at_least=ASSORTMENT_MIN) -> list[np.ndarray]:
+    """At most ``limit`` palettes, ranked by ``bruteforce.palette_key``.
+
+    The candidates are the palettes within ``ratio`` of the best (by the
+    smallest dE2000); if fewer than ``at_least``, the next best ones fill
+    up to ``at_least``.  If there are no more than ``limit`` candidates,
+    all of them are shown.  Otherwise they are clustered by farthest-point
+    (k-center) clustering: the winner and every palette whose whole key
+    equals it come first, then each next palette is the one farthest from
+    all palettes chosen so far, until ``limit``.  The distance of two
+    palettes is the mean dE2000 of their colours in normal vision (the
+    colours of a level correspond, as every palette has the same greys)."""
     if not optima:
         return []
-    allpals = [np.array([[int(h[i : i + 2], 16) for i in (0, 2, 4)] for h in s["hex"]], np.uint8) for s in optima]
     top = optima[0]["minimum"]
-
-    def select(pals, fill):
-        labs = np.stack([bf.vision_labs(q, VISIONS) for q in pals])
-        keys = bf.palette_key(labs)
-        order = np.array(sorted(range(len(pals)), key=lambda i: tuple(keys[i]), reverse=True))
-        normal = labs[order, 0]  # (k, n, 3), best first
-        need = min(colors, max(1, normal.shape[1] - 2))  # black and white never differ
-        near = np.zeros(len(order), bool)  # too close to a chosen palette
-        chosen: list[int] = []
-        while not near.all() and not (limit and len(chosen) >= limit):
-            f = int(np.argmin(near))  # the best palette not near any chosen one
-            if keys[order[f], 0] < ratio * top - _TOL and len(chosen) >= fill:
+    ranked = sorted(optima, key=lambda s: s["minimum"], reverse=True)
+    cands = [s for s in ranked if s["minimum"] >= ratio * top - _TOL]
+    if len(cands) < at_least:
+        cands = ranked[:at_least]
+    pals = [np.array([[int(h[i : i + 2], 16) for i in (0, 2, 4)] for h in s["hex"]], np.uint8) for s in cands]
+    labs = np.stack([bf.vision_labs(q, VISIONS) for q in pals])
+    keys = bf.palette_key(labs)
+    order = sorted(range(len(pals)), key=lambda i: tuple(keys[i]), reverse=True)
+    if limit and len(order) > limit:
+        normal = labs[:, 0]  # (k, n, 3)
+        chosen = [i for i in order if np.allclose(keys[i], keys[order[0]], rtol=0, atol=_TOL)][:limit]
+        far = np.full(len(pals), np.inf)
+        for c in chosen:
+            far = np.minimum(far, color.delta_e_2000(normal, normal[c][None]).mean(axis=1))
+        rank = np.empty(len(pals), int)
+        rank[order] = np.arange(len(order))
+        while len(chosen) < limit:
+            # the farthest one; of equally far ones, the better
+            c = int(np.lexsort((rank, -far))[0])
+            if far[c] <= 0:
                 break
-            chosen.append(int(order[f]))
-            near |= (color.delta_e_2000(normal, normal[f][None]) >= spread).sum(axis=1) < need
-        return [pals[i] for i in chosen]
-
-    within = [q for q, s in zip(allpals, optima) if s["minimum"] >= ratio * top - _TOL]
-    got = select(within, 0)
-    if len(got) < min(at_least, limit or at_least) and len(allpals) > len(within):
-        got = select(allpals, at_least)
-    return got
+            chosen.append(c)
+            far = np.minimum(far, color.delta_e_2000(normal, normal[c][None]).mean(axis=1))
+        order = [i for i in order if i in set(chosen)]
+    return [pals[i] for i in order]
 
 
 # --------------------------------------------------------------------------
@@ -984,15 +991,18 @@ def assortment(optima, ratio=0.9, spread=10.0, limit=ASSORTMENT, colors=2, at_le
 
 def write_level(out, n: int, palettes) -> dict:
     """Write ``OUT/cvfNN/``: every palette and the whole level, like the old
-    ``cvf/cvfNN`` folders.  Returns a summary for the collection page."""
+    ``cvf/cvfNN`` folders.  The palettes are ``cvfNN.01``, ``cvfNN.02``, ...
+    Returns a summary."""
     name = f"cvf{n:02d}"
     d = pathlib.Path(out) / name
     d.mkdir(parents=True, exist_ok=True)
-    for old in d.glob(f"{name}-*.*"):  # palettes of an earlier, larger assortment
-        old.unlink()
-    for v in ("protanopia", "deuteranopia", "tritanopia"):
-        for old in (d / v).glob(f"{name}-*.png"):
+    # palettes of an earlier, larger assortment, and the old cvfNN-0001 names
+    for pat in (f"{name}-*.*", f"{name}.[0-9][0-9].*"):
+        for old in d.glob(pat):
             old.unlink()
+        for v in ("protanopia", "deuteranopia", "tritanopia"):
+            for old in (d / v).glob(pat):
+                old.unlink()
     reports = []
     rows = []
     # Every palette of a size has the same grey levels, so achromatopsia
@@ -1002,16 +1012,16 @@ def write_level(out, n: int, palettes) -> dict:
         old.unlink()
     pio.write_png(d / "achromatopsia" / f"{name}.08x.png", cvd.vision_srgb8(palettes[0], "achromatopsia"), scale=8)
     for r, pal in enumerate(palettes, 1):
-        base = d / f"{name}-{r:04d}"
-        pio.write_hex(base.with_suffix(".hex"), pal)
-        pio.write_pal(base.with_suffix(".pal"), pal)
+        base = d / f"{name}.{r:02d}"
+        pio.write_hex(d / f"{base.name}.hex", pal)
+        pio.write_pal(d / f"{base.name}.pal", pal)
         for s in (1, 8, 32):
             pio.write_png(d / f"{base.name}.{s:02d}x.png", pal, scale=s)
         for v in ("protanopia", "deuteranopia", "tritanopia"):
             (d / v).mkdir(exist_ok=True)
             pio.write_png(d / v / f"{base.name}.08x.png", cvd.vision_srgb8(pal, v), scale=8)
         rep = bf.report(pal, VISIONS, rank=r, show=SHOW)
-        base.with_suffix(".txt").write_text(rep, encoding="utf-8", newline="\n")
+        (d / f"{base.name}.txt").write_text(rep, encoding="utf-8", newline="\n")
         reports.append(rep)
         labs = bf.vision_labs(pal, VISIONS)
         rows.append({"file": base.name, "hex": _hexes(pal), "minimum": float(bf.palette_key(labs[None])[0, 0])})
@@ -1030,18 +1040,12 @@ def _parse_sizes(spec: str) -> list[int]:
 
 
 def main(argv=None) -> int:
-    """Search CVF palettes and write them with the collection page."""
-    from . import cvfpage  # noqa: PLC0415
-
+    """Search CVF palettes and write them."""
     ap = argparse.ArgumentParser(prog="python -m cvdpal.cvf", description=main.__doc__)
     ap.add_argument("sizes", help="palette sizes, e.g. 2-7 or 5,7")
     ap.add_argument("-o", "--out", default="data/cvf", help="output directory (default: data/cvf)")
     ap.add_argument("-m", "--minutes", type=float, default=5.0, help="search time per size (default 5)")
     ap.add_argument("-r", "--ratio", type=float, default=0.9, help="assortment: fraction of the best (default 0.9)")
-    ap.add_argument("-sp", "--spread", type=float, default=10.0,
-                    help="assortment: least dE2000 to every better palette in one colour (default 10)")
-    ap.add_argument("-dc", "--differ", type=int, default=2,
-                    help="assortment: colours that differ by the spread (default 2)")
     ap.add_argument("-l", "--limit", type=int, default=ASSORTMENT,
                     help=f"assortment: most palettes per size (default {ASSORTMENT})")
     ap.add_argument("-al", "--at-least", type=int, default=ASSORTMENT_MIN,
@@ -1067,11 +1071,9 @@ def main(argv=None) -> int:
         state = out / f"cvf{n:02d}.optima.json"
 
         def publish(optima, n=n):
-            """Write the level and the collection page."""
-            pals = assortment(optima, ratio=args.ratio, spread=args.spread, limit=args.limit,
-                              colors=args.differ, at_least=args.at_least)
+            """Write the level."""
+            pals = assortment(optima, ratio=args.ratio, limit=args.limit, at_least=args.at_least)
             write_level(out, n, pals)
-            cvfpage.write(out)
             log(f"CVF{n:02d}: {len(pals)} palettes written, best {optima[0]['minimum']:.6f}")
 
         if args.write_only and n > 3:

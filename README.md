@@ -26,7 +26,7 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
 4. **Colour vision deficiency simulation**: Machado, Oliveira and Fernandes (2009) for protanopia and deuteranopia, Brettel, Viénot and Mollon (1997) for tritanopia.
    See [docs/cvd-simulation.md](docs/cvd-simulation.md).
 5. **CVF palettes**: the GRAYSCALE grey levels, each coloured for every colour vision by a local search on the GPU.
-   See [docs/cvf.md](docs/cvf.md) and the collection page [data/cvf/cvf-palette-coll.html](data/cvf/cvf-palette-coll.html).
+   See [docs/cvf.md](docs/cvf.md); the palettes are in [data/cvf/](data/cvf/), named CVFNN.01 to CVFNN.12.
 
 ## Status
 
@@ -38,7 +38,7 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
 | CVD simulation | Done; Machado matches the old CLUTs bit for bit; Brettel for tritanopia, no clipping |
 | Exhaustive palette search | Done, general tool: subset and per-list modes, any set of visions |
 | CIEDE2000 on the GPU | Done, OpenCL through ctypes, about 1000 times NumPy on one core |
-| CVF palettes 2–11 | Done, local search on the GPU; collection page like the website's |
+| CVF palettes 2–16 | Done, local search on the GPU; at most 12 palettes a size, the most different ones |
 
 ## Layout
 
@@ -51,11 +51,10 @@ cvdpal/            Python package
   bruteforce.py    exhaustive max-min palette search (CLI)
   opencl.py        CIEDE2000 on the GPU through OpenCL (ctypes)
   cvf.py           CVF palette search (CLI)
-  cvfpage.py       CVF Palette Collection page
   io.py            JASC-PAL, HEX and PNG palette files
   haldclut.py      Hald CLUT export/import for external tools
 data/grayscale/    GRAYSCALE palettes 2–16 (generated)
-data/cvf/          CVF palettes 2–11, their optima and their collection page (generated)
+data/cvf/          CVF palettes 2–16 and their optima (generated)
 docs/              method documentation
 tests/             unit tests
 ```
@@ -97,7 +96,7 @@ Every optimum found is saved in `data/cvf/cvf11.optima.json`, so the same comman
 Several shorter runs add up much like one long run; each start costs about a minute before the first results.
 The run starts from the best saved palettes, and those that have not yet had the pair moves or the fine check get them first.
 
-The search writes `data/cvf/cvf11/` and the collection page by itself whenever its best value rises.
+The search writes `data/cvf/cvf11/` by itself whenever its best value rises.
 Ctrl+C stops it safely: the optima are saved and the files written.
 
 Several sizes run one after the other, each for the given time:
@@ -113,14 +112,14 @@ python -m cvdpal.cvf 4-5 -bf --minutes 0
 ```
 
 It starts from the best saved palette, so it needs a local search first.
-By default it checks down to 90 % of the best; `-fl` gives the threshold in dE2000, for example the value of the weakest palette shown: `python -m cvdpal.cvf 5 -bf --minutes 0 -fl 27.416076`.
+By default it checks down to 90 % of the best; `-fl` gives the threshold in dE2000 instead: `python -m cvdpal.cvf 5 -bf --minutes 0 -fl 27.416076`.
 On a terminal it shows the share done and the time left.
 With `do.bat`: `do.bat 4-5 0 -bf`.
 
-To rewrite the files from the saved optima without searching, for example after changing the assortment options (`-r`, `-sp`, `-dc`, `-l`, `-al`):
+To rewrite the files from the saved optima without searching, for example after changing the assortment options (`-r`, `-l`, `-al`):
 
 ```bash
-python -m cvdpal.cvf 2-11 -ws
+python -m cvdpal.cvf 2-16 -ws
 ```
 
 The search runs 6 worker processes that feed the GPU (`-w`), fewer if the free memory is short.

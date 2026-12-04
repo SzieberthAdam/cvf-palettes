@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from cvdpal import bruteforce as bf
-from cvdpal import color, cvf, cvfpage, gray, opencl
+from cvdpal import color, cvf, gray, opencl
 
 
 class LevelTest(unittest.TestCase):
@@ -29,52 +29,49 @@ class AssortmentTest(unittest.TestCase):
                         "minimum": float(bf.palette_key(labs[None])[0, 0])})
         return sorted(out, key=lambda s: s["minimum"], reverse=True)
 
-    def test_ratio_and_spread(self):
-        a = [[0, 0, 0], [0, 1, 229], [119, 119, 119], [255, 149, 24], [255, 255, 255]]
-        b = [list(c) for c in a]
-        b[3] = [255, 150, 24]  # same palette within 10 dE: dropped
-        c = [list(x) for x in a]
-        c[1] = [120, 0, 200]
-        bad = [[0, 0, 0], [10, 10, 10], [20, 20, 20], [30, 30, 30], [255, 255, 255]]
-        got = cvf.assortment(self.optima([a, b, c, bad]), at_least=1)
-        got = [p.tolist() for p in got]
-        self.assertEqual(got[0], a)
-        self.assertNotIn(b, got)
-        self.assertNotIn(bad, got)
-        # Too few within 90 %: the next ones below fill up, by the same rule.
-        got = [p.tolist() for p in cvf.assortment(self.optima([a, b, c, bad]), at_least=4)]
-        self.assertEqual(got[0], a)
-        self.assertIn(bad, got)
-        self.assertNotIn(b, got)
+    A = [[0, 0, 0], [0, 1, 229], [119, 119, 119], [255, 149, 24], [255, 255, 255]]
 
-    def test_two_colours_differ_and_limit(self):
-        a = [[0, 0, 0], [0, 1, 229], [119, 119, 119], [255, 149, 24], [255, 255, 255]]
-        one = [list(x) for x in a]
-        one[1] = [200, 0, 60]  # one colour differs: too close
-        two = [list(x) for x in one]
-        two[3] = [0, 200, 255]  # two colours differ
-        got = [p.tolist() for p in cvf.assortment(self.optima([a, one, two]), ratio=0)]
-        self.assertIn(a, got)
-        self.assertNotIn(one, got)
-        self.assertIn(two, got)
-        self.assertEqual(len(cvf.assortment(self.optima([a, one, two]), ratio=0, limit=1)), 1)
-        got = [p.tolist() for p in cvf.assortment(self.optima([a, one, two]), ratio=0, colors=1)]
-        self.assertIn(one, got)
+    def variant(self, i, c):
+        q = [list(x) for x in self.A]
+        q[i] = c
+        return q
+
+    def test_all_within_ratio_when_few(self):
+        a = self.A
+        b = self.variant(3, [255, 150, 24])  # nearly the same: still shown
+        c = self.variant(1, [120, 0, 200])
+        bad = [[0, 0, 0], [10, 10, 10], [20, 20, 20], [30, 30, 30], [255, 255, 255]]
+        got = [p.tolist() for p in cvf.assortment(self.optima([a, b, c, bad]), at_least=1)]
+        self.assertEqual(got[0], a)
+        self.assertIn(b, got)
+        self.assertNotIn(bad, got)
+        # Too few within 90 %: the next ones below fill up.
+        got = [p.tolist() for p in cvf.assortment(self.optima([a, b, c, bad]), at_least=4)]
+        self.assertIn(bad, got)
+
+    def test_most_different_when_many(self):
+        a = self.A
+        near = self.variant(3, [255, 150, 24])
+        far1 = self.variant(1, [120, 0, 200])
+        far2 = self.variant(3, [0, 200, 255])
+        opt = self.optima([a, near, far1, far2])
+        got = [p.tolist() for p in cvf.assortment(opt, ratio=0, limit=3)]
+        self.assertEqual(len(got), 3)
+        self.assertIn(a, got)  # the winner always
+        self.assertNotIn(near, got)
+        self.assertEqual([p.tolist() for p in cvf.assortment(opt, ratio=0, limit=1)], [a])
 
 
 @unittest.skipUnless(opencl.available(), "no OpenCL GPU")
 class SearchTest(unittest.TestCase):
-    def test_cvf04_and_page(self):
+    def test_cvf04(self):
         with tempfile.TemporaryDirectory() as d:
             opt = cvf.search(4, 1, state=pathlib.Path(d) / "s.json", seed=1, log=lambda m: None)
             self.assertGreater(opt[0]["minimum"], 34)
             pals = cvf.assortment(opt)
             cvf.write_level(d, 4, pals)
-            self.assertTrue((pathlib.Path(d) / "cvf04" / "cvf04-0001.txt").exists())
-            self.assertTrue((pathlib.Path(d) / "cvf04" / "tritanopia" / "cvf04-0001.08x.png").exists())
-            page = cvfpage.write(d).read_text(encoding="utf-8")
-            self.assertIn("CVF04-1 ", page)
-            self.assertIn("CVF05 │ soon", page)
+            self.assertTrue((pathlib.Path(d) / "cvf04" / "cvf04.01.txt").exists())
+            self.assertTrue((pathlib.Path(d) / "cvf04" / "tritanopia" / "cvf04.01.08x.png").exists())
 
 
 @unittest.skipUnless(opencl.available(), "no OpenCL GPU")
