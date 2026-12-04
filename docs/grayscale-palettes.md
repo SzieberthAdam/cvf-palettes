@@ -56,7 +56,7 @@ The test suite also compares the dynamic program with an exhaustive search for N
 | 15 | 00 19 2A 3B 4B 5A 69 77 85 95 A6 B9 CE E5 FF | 5.20923 | 1 |
 | 16 | 00 18 28 38 47 56 64 71 7E 8C 9B AB BD D1 E7 FF | 4.81540 | 5 |
 
-These are identical to the palettes published in 2021: the `.pal` and `.hex` files match in content, and the 1×, 8× and 32× PNG files match pixel for pixel.
+These are identical to the palettes published in 2021: the `.pal` and `.hex` files match in content, and the 1× PNG files match pixel for pixel (the 8× and 32× copies were dropped on 2026-12-05).
 The 2021 generator was a heuristic local search that could not guarantee the optimum.
 The exact method confirms that it found it in every case.
 
@@ -75,5 +75,5 @@ For each N, `data/grayscale/` holds:
 
 - `grayscaleNN.pal`: JASC-PAL palette.
 - `grayscaleNN.hex`: one `RRGGBB` per line.
-- `grayscaleNN.png`, `.08x.png`, `.32x.png`: palette strip at 1×, 8× and 32× size.
+- `grayscaleNN.png`: palette strip, one pixel per colour, recompressed by OptiPNG (`-o7 -zm1-9 -strip all`).
 - `grayscaleNN.txt`: all pairs with their dE2000, ascending.

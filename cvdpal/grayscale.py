@@ -121,8 +121,6 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m cvdpal.grayscale", description=__doc__.split("\n")[0])
     ap.add_argument("sizes", help="palette size or range, e.g. 8 or 2-16")
     ap.add_argument("--out", type=pathlib.Path, help="output directory (omit to only print)")
-    ap.add_argument("--scales", type=int, nargs="*", default=[8, 32],
-                    help="extra enlarged PNGs to write (default: 8 32)")
     args = ap.parse_args(argv)
 
     if args.out:
@@ -140,8 +138,8 @@ def main(argv=None) -> int:
         io.write_pal(stem.with_suffix(".pal"), rgb)
         io.write_hex(stem.with_suffix(".hex"), rgb)
         io.write_png(stem.with_suffix(".png"), rgb)
-        for s in args.scales:
-            io.write_png(args.out / f"grayscale{n:02}.{s:02}x.png", rgb, scale=s)
+        for old in args.out.glob(f"grayscale{n:02}.*x.png"):  # enlarged copies, no longer written
+            old.unlink()
         (stem.with_suffix(".txt")).write_text(report(levels), encoding="ascii")
     return 0
 

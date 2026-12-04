@@ -190,7 +190,7 @@ class CommandLine(unittest.TestCase):
         cols = Subset.colors[[3, 1, 4, 1, 5]]  # a repeated colour, too
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "p.png")
-            io.write_png(path, cols, scale=16)
+            io.write_png(path, cols)
             np.testing.assert_array_equal(bf._read_colors(path), cols[[0, 1, 2, 4]])
 
     def test_short_options(self):

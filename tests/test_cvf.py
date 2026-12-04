@@ -71,7 +71,7 @@ class SearchTest(unittest.TestCase):
             pals = cvf.assortment(opt)
             cvf.write_level(d, 4, pals)
             self.assertTrue((pathlib.Path(d) / "cvf04" / "cvf04.01.txt").exists())
-            self.assertTrue((pathlib.Path(d) / "cvf04" / "tritanopia" / "cvf04.01.08x.png").exists())
+            self.assertTrue((pathlib.Path(d) / "cvf04" / "tritanopia" / "cvf04.01.png").exists())
 
 
 @unittest.skipUnless(opencl.available(), "no OpenCL GPU")

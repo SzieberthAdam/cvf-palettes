@@ -87,6 +87,7 @@ Built as agreed with the user; see [docs/cvf.md](docs/cvf.md) for the method and
   The collection page (`cvf-palette-coll.html`) was dropped on 2026-12-05 (the user's decision).
 - A size shows at most 12 palettes, named CVFNN.01 to CVFNN.12 (the user's decision of 2026-12-05; before, CVFNN-0001).
   All within 90 % of the best if there are no more than 12, otherwise the winner and the 11 most different ones (docs/cvf.md, Assortment).
+- Every PNG is written at 1× only and recompressed by OptiPNG `-o7 -zm1-9 -strip all` (`C:/bin/optipng.exe`); no enlarged copies (the user's decision of 2026-12-05).
 - The main process takes the workers' batches between any two of its own steps, and a step of the fine check stops after 60 s.
   Before this (2026-11-23), CVF10 and CVF11 runs spent their whole time on the first batch, and the best palettes of every size may have missed the pair moves or the fine check.
   The optima files now mark `polished` and `refined`; a new run of a size gives the unmarked best 20 both, once.

@@ -205,11 +205,14 @@ python -m cvdpal.cvf 2-8 --minutes 30
 
 For each size, `data/cvf/cvfNN/` holds, like the old `cvf/cvfNN/` folders:
 
-- `cvfNN.01.hex`, `.pal`, `.01x.png`, `.08x.png`, `.32x.png`: each palette, CVFNN.01 to CVFNN.12;
+- `cvfNN.01.hex`, `.pal`, `.png`: each palette, CVFNN.01 to CVFNN.12;
 - `cvfNN.01.txt`: its report ([bruteforce.md](bruteforce.md#palette-files-and-reports)), achromatopsia in parentheses;
 - `protanopia/`, `deuteranopia/`, `tritanopia/`: each palette as seen in that vision;
-- `achromatopsia/cvfNN.08x.png`: the palettes as seen in achromatopsia, one image for the size, since all of them have the same grey levels;
-- `cvfNN.txt`, `cvfNN.01x.png`, `.08x.png`, `.32x.png`: all palettes of the size.
+- `achromatopsia/cvfNN.png`: the palettes as seen in achromatopsia, one image for the size, since all of them have the same grey levels;
+- `cvfNN.txt`, `cvfNN.png`: all palettes of the size.
+
+Every PNG has one pixel per colour, one palette per row; enlarged copies (the old `.08x.png`, `.32x.png`) are no longer written.
+Each is recompressed by OptiPNG at its strongest setting (`-o7 -zm1-9 -strip all`), found on the PATH or in `C:/bin`; without it a warning is printed and the files stay as Pillow wrote them.
 
 A search writes its size whenever its best quality has risen: at most once a minute during the search, and at the end.
 A search that found nothing better leaves them as they are, unless the folder is missing.

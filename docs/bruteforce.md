@@ -164,7 +164,8 @@ python -m cvdpal.bruteforce p a.hex b.hex c.hex -vi nd -pd results/
 
 Palettes are read from `.pal`, `.hex` or `.png` files.
 Each file is reduced to its distinct colours, in the order they first appear (row by row in a PNG).
-So an enlarged PNG palette, such as one written with `-pd`, counts as its few colours, not as its pixels.
+So an enlarged PNG palette, such as one from the old website, counts as its few colours, not as its pixels.
+The PNG files written here have one pixel per colour.
 
 ### Palette files and reports
 

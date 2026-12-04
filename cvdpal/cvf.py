@@ -997,7 +997,7 @@ def write_level(out, n: int, palettes) -> dict:
     d = pathlib.Path(out) / name
     d.mkdir(parents=True, exist_ok=True)
     # palettes of an earlier, larger assortment, and the old cvfNN-0001 names
-    for pat in (f"{name}-*.*", f"{name}.[0-9][0-9].*"):
+    for pat in (f"{name}-*.*", f"{name}.[0-9][0-9].*", "*x.png"):  # and the enlarged images
         for old in d.glob(pat):
             old.unlink()
         for v in ("protanopia", "deuteranopia", "tritanopia"):
@@ -1010,24 +1010,22 @@ def write_level(out, n: int, palettes) -> dict:
     (d / "achromatopsia").mkdir(exist_ok=True)
     for old in (d / "achromatopsia").glob("*.png"):
         old.unlink()
-    pio.write_png(d / "achromatopsia" / f"{name}.08x.png", cvd.vision_srgb8(palettes[0], "achromatopsia"), scale=8)
+    pio.write_png(d / "achromatopsia" / f"{name}.png", cvd.vision_srgb8(palettes[0], "achromatopsia"))
     for r, pal in enumerate(palettes, 1):
         base = d / f"{name}.{r:02d}"
         pio.write_hex(d / f"{base.name}.hex", pal)
         pio.write_pal(d / f"{base.name}.pal", pal)
-        for s in (1, 8, 32):
-            pio.write_png(d / f"{base.name}.{s:02d}x.png", pal, scale=s)
+        pio.write_png(d / f"{base.name}.png", pal)
         for v in ("protanopia", "deuteranopia", "tritanopia"):
             (d / v).mkdir(exist_ok=True)
-            pio.write_png(d / v / f"{base.name}.08x.png", cvd.vision_srgb8(pal, v), scale=8)
+            pio.write_png(d / v / f"{base.name}.png", cvd.vision_srgb8(pal, v))
         rep = bf.report(pal, VISIONS, rank=r, show=SHOW)
         (d / f"{base.name}.txt").write_text(rep, encoding="utf-8", newline="\n")
         reports.append(rep)
         labs = bf.vision_labs(pal, VISIONS)
         rows.append({"file": base.name, "hex": _hexes(pal), "minimum": float(bf.palette_key(labs[None])[0, 0])})
     (d / f"{name}.txt").write_text("\n\n".join(reports), encoding="utf-8", newline="\n")
-    for s in (1, 8, 32):
-        pio.write_png(d / f"{name}.{s:02d}x.png", np.stack(palettes), scale=s)
+    pio.write_png(d / f"{name}.png", np.stack(palettes))
     return {"n": n, "name": name.upper(), "palettes": rows}
 
 

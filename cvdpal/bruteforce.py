@@ -1121,14 +1121,14 @@ def main(argv=None) -> int:
             stem = d / f"{r:0{width}d}"
             io.write_pal(stem.with_suffix(".pal"), x.colors)
             io.write_hex(stem.with_suffix(".hex"), x.colors)
-            io.write_png(stem.with_suffix(".png"), x.colors, scale=32)
+            io.write_png(stem.with_suffix(".png"), x.colors)
             stem.with_suffix(".txt").write_text(
                 report(x.colors, visions, r, show=shown, clip=args.clip),
                 encoding="utf-8", newline="\n")
             for v in shown:
                 if v != "normal":
                     (d / v).mkdir(exist_ok=True)
-                    io.write_png(d / v / f"{stem.name}.png", cvd.vision_srgb8(x.colors, v), scale=32)
+                    io.write_png(d / v / f"{stem.name}.png", cvd.vision_srgb8(x.colors, v))
     print(f"{found} palettes" + (f", the best {len(res)} written" if len(res) < found else ""),
           file=sys.stderr)
     return 0
