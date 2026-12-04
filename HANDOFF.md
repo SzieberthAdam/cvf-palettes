@@ -4,11 +4,12 @@ This page is for whoever continues the work, a person or an AI assistant.
 It records where the project stands, what was decided and why, and what comes next.
 The method itself is documented in [README.md](README.md) and in [docs/](docs/).
 
-Last updated: 2026-11-23.
+Last updated: 2026-12-05.
 
 ## Where things stand
 
-The repository is a clean restart of the 2021–2023 work in `../cvd-palette-old`.
+The project is `cvf-palettes` (<https://github.com/SzieberthAdam/cvf-palettes>), a clean restart of the 2021–2023 work in [SzieberthAdam/cvd-palette](https://github.com/SzieberthAdam/cvd-palette) (archived), checked out locally in `../cvd-palette-old`.
+The local folder of this repository may still be called `cvd-palette`.
 The old repository is read-only source material; [docs/legacy.md](docs/legacy.md) maps it onto this one.
 
 Done and committed on `main`:

@@ -24,6 +24,7 @@ from datetime import datetime
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
+NAME = "cvf-palettes"                                                                     # (the project; its local folder may have another name)
 PROJECTS = pathlib.Path.home() / ".claude" / "projects"
 SESSIONS = PROJECTS / re.sub(r"[^A-Za-z0-9]", "-", str(REPO))
 NUMBERS = HERE / "sessions.txt"
@@ -239,7 +240,7 @@ def main():
             days.setdefault(row[1][:10], []).append(row)
         for day, items in days.items():
             out = [
-                f"# {REPO.name}: the Claude Code conversation (adam), {day}, conversation {n:03d}",
+                f"# {NAME}: the Claude Code conversation (adam), {day}, conversation {n:03d}",
                 "",
                 f"Exported from the session `{sid}`.",
                 f"Only what the person and Claude wrote is here: the {len(tools.get(day, ()))} tool calls of the day (commands, file reads and edits, searches) and their results, the hidden reasoning and the system reminders are left out.",

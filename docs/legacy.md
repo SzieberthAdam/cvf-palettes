@@ -1,6 +1,6 @@
 # The old repository
 
-The 2021–2023 work lives in a separate repository (`cvd-palette-old` locally, archived on GitHub).
+The 2021–2023 work lives in a separate repository ([SzieberthAdam/cvd-palette](https://github.com/SzieberthAdam/cvd-palette), archived; `cvd-palette-old` locally).
 It holds about 1.2 GB in 7,720 files, collected without order.
 This page records what each part was, and what became of it here.
 

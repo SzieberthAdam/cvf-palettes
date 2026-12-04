@@ -3,13 +3,17 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cvdpal"
+name = "cvf-palettes"
 version = "0.1.0"
-description = "Colour palettes that stay distinguishable for normal, deuteranope, protanope, tritanope and grayscale vision"
+description = "CVF (colour vision friendly) palettes: colours that stay distinguishable in normal, deuteranope, protanope, tritanope and grayscale vision"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "SZIEBERTH Ádám" }]
 dependencies = ["numpy>=1.26", "pillow>=10"]
+
+[project.urls]
+Repository = "https://github.com/SzieberthAdam/cvf-palettes"
+Results = "https://adam.szieberth.hu/colors.html"
 
 [project.optional-dependencies]
 # GPU backend: cvdpal.color works unchanged on CuPy arrays.

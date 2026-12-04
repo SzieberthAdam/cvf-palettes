@@ -1,16 +1,23 @@
-# cvd-palette
+# cvf-palettes
 
 > “Considering the enormous variations in color vision deficiencies, it is difficult to come up with a color scheme that accommodates all types of deficiencies.”
 > — Thomas G. Wolfmaier
 
-This project makes palettes of a fixed number of colours whose colours stay as different from each other as possible for every kind of colour vision.
+CVF (colour vision friendly) palettes: 2 to 16 colours, from black to white, that stay as different from each other as possible for every kind of colour vision at once.
 
-The kinds of colour vision considered are normal vision, deuteranopia, protanopia, tritanopia and grayscale vision (achromatopsia).
+The kinds of colour vision are weighted in two orders.
+First grayscale vision (achromatopsia): the grey levels of the colours are the best possible N greys (the GRAYSCALE palettes).
+Then, within each grey level, the colours are chosen so that the smallest difference over all pairs is as large as possible in normal vision, deuteranopia, protanopia and tritanopia, equally.
+Earlier colour-blind-friendly palettes mostly cared only for deuteranopia and protanopia.
+
 Colour difference is measured with CIEDE2000 (dE2000).
+
+The palettes are in [data/cvf/](data/cvf/) (`.hex`, JASC `.pal`, `.png` and a report per palette) and the grey levels in [data/grayscale/](data/grayscale/).
+The search runs on the GPU through OpenCL; CVF03 to CVF05 are proven optimal by an exhaustive search.
 
 Published results: <https://adam.szieberth.hu/colors.html>.
 
-This repository is a clean restart of the 2021–2023 work.
+This repository is a clean restart of the 2021–2023 work in [SzieberthAdam/cvd-palette](https://github.com/SzieberthAdam/cvd-palette) (archived).
 Only material that the method needs is carried over, and every step is re-derived, verified and documented.
 See [docs/legacy.md](docs/legacy.md) for how the old repository maps onto this one.
 The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
