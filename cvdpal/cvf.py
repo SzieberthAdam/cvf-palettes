@@ -890,6 +890,22 @@ def bruteforce(n: int, seconds: float, state, ratio=0.9, log=print, workers=6, p
         progress = sys.stderr.isatty()
     todo = [t for t in range(len(tasks)) if t not in done]
     w_start, last_line, last_save, new = done_w, 0.0, time.time(), 0
+    shown = 0  # width of the status line on the terminal, 0 if none is open
+
+    def status(text):
+        """Rewrite the status line in place, covering a longer previous one."""
+        nonlocal shown
+        text = bf.stamp(text)
+        print("\r" + text.ljust(shown), end="", file=sys.stderr, flush=True)
+        shown = len(text)
+
+    def note(msg):
+        """A log line in place of the status line; the next refresh brings it back."""
+        nonlocal shown
+        if shown:
+            print("\r" + " " * shown + "\r", end="", file=sys.stderr, flush=True)
+            shown = 0
+        log(msg)
 
     def save():
         meta["done"] = sorted(done)
@@ -921,7 +937,7 @@ def bruteforce(n: int, seconds: float, state, ratio=0.9, log=print, workers=6, p
                 found[h]["bruteforce"] = True
                 if k[0] > best + 1e-9:
                     best = float(k[0])
-                    log(f"CVF{n:02d}: new best {best:.6f} (bruteforce)  {' '.join(h)}")
+                    note(f"CVF{n:02d}: new best {best:.6f} (bruteforce)  {' '.join(h)}")
         done.add(t)  # only after its palettes are in, so that Ctrl+C loses nothing
         done_w += w
 
@@ -943,28 +959,24 @@ def bruteforce(n: int, seconds: float, state, ratio=0.9, log=print, workers=6, p
                     pending.append(pool.apply_async(_exhaust, (t, tasks[t], best, ratio, floor)))
                 absorb(*pending.popleft().get())
             now = time.time()
-            if progress and now - last_line > 2:
-                print("\r" + bf.stamp(line()), end="", file=sys.stderr, flush=True)
-                last_line = now
             if now - last_save > 60:
                 save()
-                if progress:
-                    print(file=sys.stderr)
-                log(line())
-                last_save = now
+                note(line())
+                last_save = last_line = now
+            elif progress and now - last_line > 2:
+                status(line())
+                last_line = now
     except KeyboardInterrupt:
         stopped = "Ctrl+C"
     if pool is not None:
         pool.terminate()
         pool.join()
-    if progress:
-        print(file=sys.stderr)
     save()
-    log(line())
+    note(line())
     if stopped:
-        log(f"CVF{n:02d}: bruteforce stopped by {stopped}; the same command continues it")
+        note(f"CVF{n:02d}: bruteforce stopped by {stopped}; the same command continues it")
     else:
-        log(f"CVF{n:02d}: bruteforce complete, {new} new optima: no palette is better than {best:.6f}")
+        note(f"CVF{n:02d}: bruteforce complete, {new} new optima: no palette is better than {best:.6f}")
     return sorted(found.values(), key=lambda s: s["minimum"], reverse=True)
 
 
