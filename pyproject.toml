@@ -9,6 +9,7 @@ description = "CVF (colour vision friendly) palettes: colours that stay distingu
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "SZIEBERTH Ádám" }]
+license = { text = "MIT" }  # the code; the palette files in data/ are CC0 1.0
 dependencies = ["numpy>=1.26", "pillow>=10"]
 
 [project.urls]

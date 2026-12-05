@@ -151,3 +151,10 @@ python -m cvdpal.bruteforce p black.hex reds.hex greens.hex blues.hex white.hex 
 The project is designed to make the best use of a personal computer, the GPU included.
 CIEDE2000 runs on the GPU through OpenCL, which the graphics driver provides, so nothing has to be installed; see [docs/opencl.md](docs/opencl.md).
 The principles are collected in [docs/performance.md](docs/performance.md).
+
+## Licence
+
+The code is under the [MIT licence](LICENSE).
+
+The palettes in `data/` are in the public domain under [CC0 1.0](data/LICENSE): use them for anything, with no permission and no credit needed.
+A mention of the project is welcome all the same.
