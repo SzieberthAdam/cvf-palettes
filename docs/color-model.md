@@ -5,7 +5,7 @@ Tests: [tests/test_color.py](../tests/test_color.py).
 
 ## sRGB
 
-Colours are 8-bit sRGB triplets as defined by IEC 61966-2-1.
+Colours are 8-bit sRGB triplets as defined by IEC 61966-2-1 [1].
 
 Decoding to linear light uses the exact piecewise transfer function.
 For 8-bit input it is a lookup in a 256-entry table, so it costs nothing.
@@ -31,7 +31,7 @@ The old project had the same artefact.
 
 ## CIEDE2000
 
-The formula follows Sharma, Wu and Dalal (2005), *The CIEDE2000 Color-Difference Formula: Implementation Notes, Supplementary Test Data, and Mathematical Observations*, including their conventions for zero chroma.
+The formula, defined by the CIE [2, 3], follows Sharma, Wu and Dalal (2005) [4], *The CIEDE2000 Color-Difference Formula: Implementation Notes, Supplementary Test Data, and Mathematical Observations*, including their conventions for zero chroma.
 The parametric factors are kL = kC = kH = 1.
 
 All 34 reference pairs of that paper are reproduced to four decimals.
@@ -50,3 +50,16 @@ The functions use only the NumPy API and select the array module of their input,
 In practice the GPU is used through OpenCL, with a kernel that follows this implementation; see [opencl.md](opencl.md).
 
 Consumer GPUs are much slower in float64 than in float32 (1/32 of the speed on the GTX 1660 Ti), so GPU work is done in float32.
+
+## References
+
+1. IEC 61966-2-1:1999. *Multimedia systems and equipment – Colour measurement and management – Part 2-1: Colour management – Default RGB colour space – sRGB*.
+   Geneva: International Electrotechnical Commission.
+2. CIE (2001). *Improvement to industrial colour-difference evaluation* (CIE 142-2001).
+   Vienna: Commission Internationale de l’Éclairage.
+3. Luo, M. R., Cui, G., & Rigg, B. (2001). The development of the CIE 2000 colour-difference formula: CIEDE2000.
+   *Color Research & Application*, 26(5), 340–350.
+   <https://doi.org/10.1002/col.1049>
+4. Sharma, G., Wu, W., & Dalal, E. N. (2005). The CIEDE2000 color-difference formula: Implementation notes, supplementary test data, and mathematical observations.
+   *Color Research & Application*, 30(1), 21–30.
+   <https://doi.org/10.1002/col.20070>

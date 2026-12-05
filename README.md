@@ -1,7 +1,7 @@
 # cvf-palettes
 
 > “Considering the enormous variations in color vision deficiencies, it is difficult to come up with a color scheme that accommodates all types of deficiencies.”
-> — Thomas G. Wolfmaier
+> — Thomas G. Wolfmaier, 1999 [1]
 
 CVF (colour vision friendly) palettes: 2 to 16 colours, from black to white, that stay as different from each other as possible for every kind of colour vision at once.
 
@@ -10,7 +10,7 @@ First grayscale vision (achromatopsia): the grey levels of the colours are the b
 Then, within each grey level, the colours are chosen so that the smallest difference over all pairs is as large as possible in normal vision, deuteranopia, protanopia and tritanopia, equally.
 Earlier colour-blind-friendly palettes mostly cared only for deuteranopia and protanopia.
 
-Colour difference is measured with CIEDE2000 (dE2000).
+Colour difference is measured with CIEDE2000 (dE2000) [2–4], between colours of 8-bit sRGB [5].
 
 The palettes are in [data/cvf/](data/cvf/) (`.hex`, JASC `.pal`, `.png` and a report per palette) and the grey levels in [data/grayscale/](data/grayscale/).
 The search runs on the GPU through OpenCL; CVF03 to CVF05 are proven optimal by an exhaustive search.
@@ -30,7 +30,7 @@ The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
    See [docs/gray-conversion.md](docs/gray-conversion.md).
 3. **GRAYSCALE palettes**: the best N grey levels, the first-order optimisation of every CVF palette.
    See [docs/grayscale-palettes.md](docs/grayscale-palettes.md).
-4. **Colour vision deficiency simulation**: Machado, Oliveira and Fernandes (2009) for protanopia and deuteranopia, Brettel, Viénot and Mollon (1997) for tritanopia.
+4. **Colour vision deficiency simulation**: Machado, Oliveira and Fernandes (2009) [6] for protanopia and deuteranopia, Brettel, Viénot and Mollon (1997) [7] for tritanopia.
    See [docs/cvd-simulation.md](docs/cvd-simulation.md).
 5. **CVF palettes**: the GRAYSCALE grey levels, each coloured for every colour vision by a local search on the GPU.
    See [docs/cvf.md](docs/cvf.md); the palettes are in [data/cvf/](data/cvf/), named CVFNN.01 to CVFNN.12.
@@ -169,6 +169,32 @@ python -m cvdpal.bruteforce p black.hex reds.hex greens.hex blues.hex white.hex 
 The project is designed to make the best use of a personal computer, the GPU included.
 CIEDE2000 runs on the GPU through OpenCL, which the graphics driver provides, so nothing has to be installed; see [docs/opencl.md](docs/opencl.md).
 The principles are collected in [docs/performance.md](docs/performance.md).
+
+## References
+
+The documents in [docs/](docs/) cite these where they use them; [8] is the farthest-point clustering of the assortment ([docs/cvf.md](docs/cvf.md#assortment)).
+
+1. Wolfmaier, T. G. (1999). Designing for the color-challenged: A challenge.
+   *internetworking*, 2(1). Internet Technical Group.
+2. CIE (2001). *Improvement to industrial colour-difference evaluation* (CIE 142-2001).
+   Vienna: Commission Internationale de l’Éclairage.
+3. Luo, M. R., Cui, G., & Rigg, B. (2001). The development of the CIE 2000 colour-difference formula: CIEDE2000.
+   *Color Research & Application*, 26(5), 340–350.
+   <https://doi.org/10.1002/col.1049>
+4. Sharma, G., Wu, W., & Dalal, E. N. (2005). The CIEDE2000 color-difference formula: Implementation notes, supplementary test data, and mathematical observations.
+   *Color Research & Application*, 30(1), 21–30.
+   <https://doi.org/10.1002/col.20070>
+5. IEC 61966-2-1:1999. *Multimedia systems and equipment – Colour measurement and management – Part 2-1: Colour management – Default RGB colour space – sRGB*.
+   Geneva: International Electrotechnical Commission.
+6. Machado, G. M., Oliveira, M. M., & Fernandes, L. A. F. (2009). A physiologically-based model for simulation of color vision deficiency.
+   *IEEE Transactions on Visualization and Computer Graphics*, 15(6), 1291–1298.
+   <https://doi.org/10.1109/TVCG.2009.113>
+7. Brettel, H., Viénot, F., & Mollon, J. D. (1997). Computerized simulation of color appearance for dichromats.
+   *Journal of the Optical Society of America A*, 14(10), 2647–2655.
+   <https://doi.org/10.1364/JOSAA.14.002647>
+8. Gonzalez, T. F. (1985). Clustering to minimize the maximum intercluster distance.
+   *Theoretical Computer Science*, 38, 293–306.
+   <https://doi.org/10.1016/0304-3975(85)90224-5>
 
 ## Licence
 

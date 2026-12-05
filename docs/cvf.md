@@ -191,7 +191,7 @@ For each N the published assortment is:
 1. the candidates are the palettes that reach at least 90 % of the best quality (`-r`);
 2. if there are fewer than 4, the next best ones fill up to 4 (`-al`); they come from the saved optima, which are kept from about 85 % of the best;
 3. if there are no more than 12 (`-l`), all of them are shown;
-4. otherwise the candidates are clustered by farthest-point (k-center) clustering: the best palette comes first, with every palette whose whole key equals it, then each next one is the candidate farthest from all palettes chosen so far, until 12; of equally far ones the better.
+4. otherwise the candidates are clustered by farthest-point (k-center) clustering [1]: the best palette comes first, with every palette whose whole key equals it, then each next one is the candidate farthest from all palettes chosen so far, until 12; of equally far ones the better.
 
 The distance of two palettes is the mean dE2000 of their colours in normal vision.
 Every palette of a size has the same grey levels, so the colours of a level correspond.
@@ -271,3 +271,9 @@ The smallest difference is too sensitive to a representative a few dE2000 away f
 
 The best CVF07: 000000 0001AC AF0500 7C7579 7196FF FFBB00 FFFFFF.
 The best CVF08: 000000 0F0098 743E00 5C6A86 958270 76A6FF FFC52E FFFFFF.
+
+## References
+
+1. Gonzalez, T. F. (1985). Clustering to minimize the maximum intercluster distance.
+   *Theoretical Computer Science*, 38, 293–306.
+   <https://doi.org/10.1016/0304-3975(85)90224-5>

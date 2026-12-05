@@ -5,8 +5,8 @@ Tests: [tests/test_cvd.py](../tests/test_cvd.py).
 
 ## Decision
 
-- Protanopia and deuteranopia use the model of Machado, Oliveira and Fernandes (2009).
-- Tritanopia uses the model of Brettel, Viénot and Mollon (1997), because the Machado model does not cover it.
+- Protanopia and deuteranopia use the model of Machado, Oliveira and Fernandes (2009) [1].
+- Tritanopia uses the model of Brettel, Viénot and Mollon (1997) [2], because the Machado model does not cover it.
 - Colour differences are computed from the unclipped simulated colour, without rounding to 8 bits.
 - Only the CLUT export clips and rounds, because it produces colours for a screen.
 
@@ -20,7 +20,7 @@ A correction of two equations appeared in IEEE TVCG 16(2), 2010, p. 352; it does
 The old project named its files `machado2010` after that correction; the model itself is from 2009.
 
 The model is a two-stage one.
-Cone responses (Smith and Pokorny) are combined into opponent channels (Ingling and Tsou), and a deficiency is a change of one cone's spectral sensitivity.
+Cone responses (Smith and Pokorny [3]) are combined into opponent channels (Ingling and Tsou [4]), and a deficiency is a change of one cone's spectral sensitivity.
 Projecting the display primaries onto the opponent channels gives one 3×3 matrix per condition, which acts on linear RGB (Eq. 24 of the paper).
 
 The matrices used are the severity 1.0 entries published by the authors, as reproduced by colour-science.
@@ -54,8 +54,8 @@ The second vector of each is a spectral colour that unilateral dichromats see al
 
 The implementation follows common practice for sRGB displays:
 
-- cone fundamentals of Smith and Pokorny (1975) from Judd-Vos XYZ, the same ones that Machado et al. use;
-- the anchor wavelengths from the Judd-Vos colour matching functions (CVRL);
+- cone fundamentals of Smith and Pokorny (1975) [3] from Judd-Vos XYZ [5], the same ones that Machado et al. use;
+- the anchor wavelengths from the Judd-Vos colour matching functions (CVRL [6]);
 - sRGB white (D65) as the neutral axis, so that greys stay grey;
 - the half-plane chosen by the side of the plane spanned by the neutral axis and the missing cone axis.
 
@@ -122,3 +122,24 @@ Three things follow:
 
 `python -m cvdpal.cvd OUTDIR` writes `protanopia.machado2009.png`, `deuteranopia.machado2009.png` and `tritanopia.brettel1997.png` Hald CLUTs for external tools.
 `--model machado` or `--model brettel` uses one model for all three.
+
+## References
+
+1. Machado, G. M., Oliveira, M. M., & Fernandes, L. A. F. (2009). A physiologically-based model for simulation of color vision deficiency.
+   *IEEE Transactions on Visualization and Computer Graphics*, 15(6), 1291–1298.
+   <https://doi.org/10.1109/TVCG.2009.113>
+2. Brettel, H., Viénot, F., & Mollon, J. D. (1997). Computerized simulation of color appearance for dichromats.
+   *Journal of the Optical Society of America A*, 14(10), 2647–2655.
+   <https://doi.org/10.1364/JOSAA.14.002647>
+3. Smith, V. C., & Pokorny, J. (1975). Spectral sensitivity of the foveal cone photopigments between 400 and 500 nm.
+   *Vision Research*, 15(2), 161–171.
+   <https://doi.org/10.1016/0042-6989(75)90203-5>
+4. Ingling, C. R., Jr., & Tsou, B. H.-P. (1977). Orthogonal combination of the three visual channels.
+   *Vision Research*, 17(9), 1075–1082.
+   <https://doi.org/10.1016/0042-6989(77)90013-X>
+5. Vos, J. J. (1978). Colorimetric and photometric properties of a 2° fundamental observer.
+   *Color Research & Application*, 3(3), 125–128.
+   <https://doi.org/10.1002/col.5080030309>
+6. Colour & Vision Research Laboratory. *CVRL database* of colour matching functions and cone fundamentals.
+   University College London.
+   <http://www.cvrl.org/>
