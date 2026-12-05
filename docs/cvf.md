@@ -68,6 +68,8 @@ From N = 4 the search is a local search on the GPU, restarted many times: half o
 
 Every local optimum and variant is saved in `data/cvf/cvfNN.optima.json`, so a later run continues where the last one stopped.
 A saved palette that has had pair moves is marked `"polished": true`, one that has had the whole fine check `"refined": true`.
+The file also sums up the work of every run: `runs` (local searches, one per start), `polished` (pair-move descents) and `fine_checks`.
+They are counted from 2026-12-05 on; the files of earlier runs have none, and the first run after that starts them from zero.
 A run starts from the 20 best saved palettes: those not marked get pair moves and the fine check first.
 Files from before these marks get them all again once, which matters because the first versions often ran out of time before the best palette had pair moves.
 
@@ -163,6 +165,24 @@ The time limit (`-m`, 0 for none) and Ctrl+C stop the search; the same command c
 Both were run on 2026-11-23 with 6 workers, down to the weakest palette shown (`-fl`).
 
 The search grows with every level: each enumerated level multiplies the leaves by the colours that survive the pruning.
+
+## Working time
+
+`python -m cvdpal.plan auto TIME [SIZES]` (`do.bat auto`) runs the local search for a set time, `5h`, `90m` or `1h30m`, or until a time of day, `07:00`.
+Without sizes it takes every size whose best palette comes from local search only: not the exact ones (CVF02, CVF03), not the proven ones and not one whose exhaustive search is under way.
+
+The time is cut into slices of 20 minutes (`-s`), and each slice goes to one size.
+Every size has a weight, at first the number of digits of its palette count (`log10`): about 24 for CVF07 and 67 for CVF16, so the large sizes, whose space is the least explored, get the most time.
+The next slice goes to the size whose time so far is smallest beside its weight; of equal ones, the larger size.
+A slice that raises the best palette of its size makes the weight of that size half as large again; a slice that does not lowers it by a tenth, but never below a quarter of where it started.
+So the time follows the sizes that still improve, while none of them is left out for long.
+The weights live only as long as the run; the next run starts afresh.
+
+Each slice is an ordinary run of the local search, so it saves its optima and writes the files of its size whenever the best rises.
+A slice costs about a minute of start-up before its first results, so slices much shorter than 20 minutes waste time.
+Ctrl+C stops the slice running and the whole plan; at the end the plan logs the minutes and the best value before and after, for every size it worked on.
+
+`python -m cvdpal.plan status [SIZES]` lists every size: how it was searched, its best value, the local searches and pair-move descents counted so far, the optima saved and the number of all palettes of the size.
 
 ## Assortment
 

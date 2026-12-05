@@ -541,8 +541,25 @@ def load_state(path) -> dict:
     return {tuple(s["hex"]): s for s in json.loads(p.read_text(encoding="utf-8"))["optima"]}
 
 
-def save_state(path, n, found: dict) -> None:
-    data = {"n": n, "visions": list(VISIONS),
+#: The work done on a size, summed over every run and saved with its optima: local searches (one per start),
+#: pair-move descents, fine checks.  Optima files from before these were counted have none.
+COUNTS = ("runs", "polished", "fine_checks")
+
+
+def load_counts(path) -> dict:
+    """The work saved with the optima (``COUNTS``); an empty dict for a file that has none."""
+    p = pathlib.Path(path)
+    if not p.exists():
+        return {}
+    data = json.loads(p.read_text(encoding="utf-8"))
+    return {k: data[k] for k in COUNTS if k in data}
+
+
+def save_state(path, n, found: dict, counts: dict | None = None) -> None:
+    """Write the optima; ``counts`` (``COUNTS``) replace the saved ones, which are kept otherwise."""
+    if counts is None:
+        counts = load_counts(path)
+    data = {"n": n, "visions": list(VISIONS), **counts,
             "optima": sorted(found.values(), key=lambda s: s["minimum"], reverse=True)}
     tmp = pathlib.Path(str(path) + ".tmp")
     tmp.write_text(json.dumps(data, indent=0) + "\n", encoding="utf-8", newline="\n")
@@ -550,6 +567,9 @@ def save_state(path, n, found: dict) -> None:
 
 
 _WORKER = None
+
+#: Set when Ctrl+C stopped a search, so that a caller running several (``cvdpal.plan``) stops too.
+STOPPED = False
 
 
 def process_memory(problem: Problem) -> int:
@@ -661,6 +681,7 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
         # Local optima of single moves waiting for pair moves, (key, sel).
         queue = [(k, sel) for sel, k in zip(sels, keys) if sel not in polished]
         runs = new = npol = nref = 0
+        before = load_counts(state) if state else {}
         last_save = time.time()
         published = max((s["minimum"] for s in found.values()), default=0.0)
 
@@ -668,10 +689,15 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
             """Save, and pass the optima on if the best has risen."""
             nonlocal published
             if state:
-                save_state(state, n, found)
+                save_state(state, n, found, counts())
             if on_better and top() > published:
                 published = top()
                 on_better(sorted(found.values(), key=lambda s: s["minimum"], reverse=True))
+
+        def counts():
+            """The work of every run so far, this one included."""
+            now = {"runs": runs, "polished": npol, "fine_checks": nref}
+            return {k: before.get(k, 0) + now[k] for k in COUNTS}
 
         def top():
             """The best quality saved, variants included."""
@@ -795,6 +821,8 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
                     continue
                 service()
         except KeyboardInterrupt:
+            global STOPPED
+            STOPPED = True
             log(f"CVF{n:02d}: stopped by Ctrl+C")
         if pool is not None:
             pool.terminate()
@@ -1031,6 +1059,13 @@ def _parse_sizes(spec: str) -> list[int]:
     return out
 
 
+def publish_level(out, n: int, optima, ratio=0.9, limit=ASSORTMENT, at_least=ASSORTMENT_MIN, log=print) -> None:
+    """Write the assortment of a size from its optima, best first."""
+    pals = assortment(optima, ratio=ratio, limit=limit, at_least=at_least)
+    write_level(out, n, pals)
+    log(f"CVF{n:02d}: {len(pals)} palettes written, best {optima[0]['minimum']:.6f}")
+
+
 def main(argv=None) -> int:
     """Search CVF palettes and write them."""
     ap = argparse.ArgumentParser(prog="python -m cvdpal.cvf", description=main.__doc__)
@@ -1064,9 +1099,7 @@ def main(argv=None) -> int:
 
         def publish(optima, n=n):
             """Write the level."""
-            pals = assortment(optima, ratio=args.ratio, limit=args.limit, at_least=args.at_least)
-            write_level(out, n, pals)
-            log(f"CVF{n:02d}: {len(pals)} palettes written, best {optima[0]['minimum']:.6f}")
+            publish_level(out, n, optima, args.ratio, args.limit, args.at_least, log)
 
         if args.write_only and n > 3:
             publish(sorted(load_state(state).values(), key=lambda s: s["minimum"], reverse=True))

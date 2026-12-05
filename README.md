@@ -96,8 +96,8 @@ One command both starts and continues the search of a size, for example CVF11 fo
 python -m cvdpal.cvf 11 --minutes 60
 ```
 
-On Windows, [do.bat](do.bat) does the same from any folder: `do.bat 11 60`.
-Its first two arguments are the sizes and the minutes, and it passes the rest on, for example `do.bat 4-11 30 -w 4`.
+On Windows, [do.bat](do.bat) does the same from any folder: `do.bat search 11 60` (or the old form, `do.bat 11 60`).
+It passes further options on, for example `do.bat search 4-11 30 -w 4`; `do.bat` alone prints its help.
 
 Every optimum found is saved in `data/cvf/cvf11.optima.json`, so the same command run again continues where the last run stopped.
 Several shorter runs add up much like one long run; each start costs about a minute before the first results.
@@ -121,7 +121,25 @@ python -m cvdpal.cvf 4-5 -bf --minutes 0
 It starts from the best saved palette, so it needs a local search first.
 By default it checks down to 90 % of the best; `-fl` gives the threshold in dE2000 instead: `python -m cvdpal.cvf 5 -bf --minutes 0 -fl 27.416076`.
 On a terminal it shows the share done and the time left.
-With `do.bat`: `do.bat 4-5 0 -bf`.
+With `do.bat`, for one size: `do.bat prove 5` runs until it is done, `do.bat prove 6 120` for two hours, and the same command again continues it.
+
+### A working time for the whole collection
+
+To work for a set time and let the time go where it helps most:
+
+```bash
+python -m cvdpal.plan auto 5h
+```
+
+`do.bat auto 5h` does the same, and `do.bat auto 07:00` works until seven in the morning.
+It runs the local search of every size that has nothing better than a local search (CVF07–CVF16 today) in slices of 20 minutes.
+Each slice goes to the size that needs it most: the larger the size, the more time it gets, and a size whose best value has just risen gets more, one that stays put a little less.
+Ctrl+C stops it, and nothing found is lost.
+How it shares the time is in [docs/cvf.md](docs/cvf.md#working-time).
+
+`python -m cvdpal.plan status` (`do.bat status`) shows every size: exact, proven, the share of a proof under way or local search only, the best value, the local searches run and the number of all palettes of the size.
+
+### Writing the files
 
 To rewrite the files from the saved optima without searching, for example after changing the assortment options (`-r`, `-l`, `-al`):
 
