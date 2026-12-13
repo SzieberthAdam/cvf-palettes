@@ -100,6 +100,8 @@ On Windows, [do.bat](do.bat) does the same from any folder: `do.bat search 11 60
 It passes further options on, for example `do.bat search 4-11 30 -w 4`; `do.bat` alone prints its help.
 
 Every optimum found is saved in `data/cvf/cvf11.optima.json`, so the same command run again continues where the last run stopped.
+The optima files are the local working state of the search and are not in git.
+Every log line also goes to `work/logs/`, one file a day.
 Several shorter runs add up much like one long run; each start costs about a minute before the first results.
 The run starts from the best saved palettes, and those that have not yet had the pair moves or the fine check get them first.
 

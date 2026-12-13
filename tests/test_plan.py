@@ -48,6 +48,8 @@ class TestCounts(unittest.TestCase):
             self.assertEqual(cvf.load_counts(path), {"runs": 5, "polished": 2, "fine_checks": 1})
             self.assertEqual(json.loads(path.read_text())["optima"][0]["minimum"], 1.0)
             self.assertEqual(plan.size_state(Path(d), 7)["runs"], 5)
+            cvf.save_state(path, 7, found, {"runs": 5, "polished": 2, "fine_checks": 1, "minutes": 20.5})
+            self.assertEqual(plan.size_state(Path(d), 7)["minutes"], 20.5)
 
 
 if __name__ == "__main__":

@@ -67,6 +67,8 @@ From N = 4 the search is a local search on the GPU, restarted many times: half o
   `-nr` turns the check off; the search without it is tagged `local-search-v1` in git.
 
 Every local optimum and variant is saved in `data/cvf/cvfNN.optima.json`, so a later run continues where the last one stopped.
+The optima files and the progress files of the exhaustive search (`cvfNN.bruteforce.json`) are kept locally, not in git (`.gitignore`): they are the working state of the search, and the palettes published from them are in `data/cvf/cvfNN/`.
+The optima file also sums the work done on the size over every run: local searches, pair-move descents, fine checks and minutes of local search.
 A saved palette that has had pair moves is marked `"polished": true`, one that has had the whole fine check `"refined": true`.
 The file also sums up the work of every run: `runs` (local searches, one per start), `polished` (pair-move descents) and `fine_checks`.
 They are counted from 2026-12-05 on; the files of earlier runs have none, and the first run after that starts them from zero.
@@ -126,6 +128,9 @@ The search stops at the time limit (`-m`), also in the middle of a step of the f
 A pair-move descent is not interrupted; on CVF11 that made the run end up to 40 s late.
 A fine check cut off by the time limit is not marked as done.
 A line is logged every minute, also while the main process polishes, and every line starts with the local date and time.
+Every line also goes to `work/logs/YYYY-MM-DD.log`.
+The program turns off the QuickEdit mode of the Windows console while it runs, and restores it at exit.
+With QuickEdit on, a click into the console window starts a selection, and the program stops at its next line of output until a key is pressed: on 2026-12-12 a CVF16 slice of 20 minutes stood still that way from 15:46 to 23:35, while its workers finished their queue and waited.
 It gives the local searches (runs), the pair-move descents (polished) and the fine checks started so far.
 The best value in the log is the best palette saved, variants included.
 A new best is logged with the moves that found it: `single moves` from a worker's batch, `polished` from the pair moves or the fine check of the main process.

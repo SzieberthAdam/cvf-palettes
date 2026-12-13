@@ -542,8 +542,8 @@ def load_state(path) -> dict:
 
 
 #: The work done on a size, summed over every run and saved with its optima: local searches (one per start),
-#: pair-move descents, fine checks.  Optima files from before these were counted have none.
-COUNTS = ("runs", "polished", "fine_checks")
+#: pair-move descents, fine checks, minutes of local search.  Optima files from before these were counted have none.
+COUNTS = ("runs", "polished", "fine_checks", "minutes")
 
 
 def load_counts(path) -> dict:
@@ -567,6 +567,52 @@ def save_state(path, n, found: dict, counts: dict | None = None) -> None:
 
 
 _WORKER = None
+
+#: Every log line of the command line also goes to this file, by date.
+LOG_DIR = pathlib.Path(__file__).resolve().parent.parent / "work" / "logs"
+
+
+def _no_quick_edit():
+    """Turn off the QuickEdit mode of the Windows console while the program runs.
+
+    With QuickEdit on, a click into the console window starts a selection, and
+    the program stops at its next line of output until a key is pressed: a
+    search once stood still for eight hours that way.  The mode is restored at
+    exit.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        import atexit  # noqa: PLC0415
+        import ctypes  # noqa: PLC0415
+
+        k = ctypes.windll.kernel32
+        h = k.GetStdHandle(-10)  # standard input
+        mode = ctypes.c_uint32()
+        if not k.GetConsoleMode(h, ctypes.byref(mode)):
+            return  # not a console
+        old = mode.value
+        k.SetConsoleMode(h, (old & ~0x0040) | 0x0080)  # QuickEdit off, extended flags on
+        atexit.register(k.SetConsoleMode, h, old)
+    except Exception:  # noqa: BLE001 - the console stays as it was
+        pass
+
+
+def make_log():
+    """The log of the command line: stamped lines to stderr and to ``LOG_DIR``/YYYY-MM-DD.log."""
+    _no_quick_edit()
+
+    def log(msg):
+        line = bf.stamp(msg)
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            with open(LOG_DIR / f"{time.strftime('%Y-%m-%d')}.log", "a", encoding="utf-8", newline="\n") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+        print(line, file=sys.stderr, flush=True)
+
+    return log
 
 #: Set when Ctrl+C stopped a search, so that a caller running several (``cvdpal.plan``) stops too.
 STOPPED = False
@@ -696,8 +742,10 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
 
         def counts():
             """The work of every run so far, this one included."""
-            now = {"runs": runs, "polished": npol, "fine_checks": nref}
-            return {k: before.get(k, 0) + now[k] for k in COUNTS}
+            now = {"runs": runs, "polished": npol, "fine_checks": nref, "minutes": (time.time() - t0) / 60}
+            out = {k: before.get(k, 0) + now[k] for k in COUNTS}
+            out["minutes"] = round(out["minutes"], 1)
+            return out
 
         def top():
             """The best quality saved, variants included."""
@@ -1105,7 +1153,7 @@ def main(argv=None) -> int:
         print("warning: no OpenCL GPU, the search will be very slow", file=sys.stderr)
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    log = lambda m: print(bf.stamp(m), file=sys.stderr, flush=True)  # noqa: E731
+    log = make_log()
     for n in _parse_sizes(args.sizes):
         state = out / f"cvf{n:02d}.optima.json"
 

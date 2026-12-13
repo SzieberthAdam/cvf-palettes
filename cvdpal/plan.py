@@ -12,6 +12,8 @@ a few minutes, and gives each slice to the size that needs it most.
 Every size of the local search gets a weight, the number of digits of its palette count (``log10``), so that the
 large sizes, whose space is the least explored, get the most time.
 The next slice goes to the size whose time so far is smallest beside its weight.
+The time so far is the minutes of local search saved with the optima (``cvf.COUNTS``), summed over every run, so a
+new ``auto`` continues the spread of the last ones instead of starting again with the largest size.
 A slice that raises the best palette of its size makes that size's weight half as large again, a slice that does not
 lowers it by a tenth (to no less than a quarter of where it started), so the time moves to where it still pays.
 Sizes that are exact, proven or under proof are left out unless named.
@@ -30,7 +32,6 @@ import sys
 import time
 
 from . import cvf
-from . import bruteforce as bf
 
 #: The weight of a size, after improvements and idle slices, stays within these multiples of where it started.
 WEIGHT_MIN, WEIGHT_UP, WEIGHT_DOWN = 0.25, 1.5, 0.9
@@ -128,7 +129,8 @@ def auto(out: pathlib.Path, sizes: list[int], until: float, slice_minutes=20.0, 
     space = spaces(sizes)
     base = {n: math.log10(space[n]) for n in sizes}
     weights = dict(base)
-    spent = {n: 0.0 for n in sizes}
+    spent = {n: float(size_state(out, n).get("minutes", 0.0)) for n in sizes}  # every run so far
+    spent0 = dict(spent)
     best0 = {n: size_state(out, n).get("best", 0.0) for n in sizes}
     best = dict(best0)
     log(f"plan: {', '.join(f'CVF{n:02d}' for n in sizes)} until "
@@ -159,9 +161,9 @@ def auto(out: pathlib.Path, sizes: list[int], until: float, slice_minutes=20.0, 
     if cvf.STOPPED:
         log("plan: stopped by Ctrl+C")
     for n in sizes:
-        if spent[n]:
-            log(f"plan: CVF{n:02d}  {spent[n]:6.0f} min  best {best0[n]:.6f} -> {best[n]:.6f}")
-    return {n: {"minutes": spent[n], "before": best0[n], "after": best[n]} for n in sizes}
+        if spent[n] > spent0[n]:
+            log(f"plan: CVF{n:02d}  {spent[n] - spent0[n]:6.0f} min  best {best0[n]:.6f} -> {best[n]:.6f}")
+    return {n: {"minutes": spent[n] - spent0[n], "before": best0[n], "after": best[n]} for n in sizes}
 
 
 # --------------------------------------------------------------------------
@@ -183,7 +185,7 @@ def main(argv=None) -> int:
     ap_auto.add_argument("-r", "--ratio", type=float, default=0.9, help="assortment: fraction of the best (default 0.9)")
     args = ap.parse_args(argv)
     out = pathlib.Path(args.out)
-    log = lambda m: print(bf.stamp(m), file=sys.stderr, flush=True)  # noqa: E731
+    log = cvf.make_log()
     if args.cmd == "status":
         status(out, _sizes(args.sizes, out))
         return 0
