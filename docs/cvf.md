@@ -183,7 +183,7 @@ Every size has a weight, at first the number of digits of its palette count (`lo
 The next slice goes to the size whose time so far is smallest beside its weight; of equal ones, the larger size.
 A slice that raises the best palette of its size makes the weight of that size half as large again; a slice that does not lowers it by a tenth, but never below a quarter of where it started.
 So the time follows the sizes that still improve, while none of them is left out for long.
-The weights live only as long as the run; the next run starts afresh.
+The time so far is the minutes of local search saved with the optima of each size, summed over every run, so a new run continues the spread of the last ones; the weights themselves live only as long as the run.
 
 Each slice is an ordinary run of the local search, so it saves its optima and writes the files of its size whenever the best rises.
 A slice costs about a minute of start-up before its first results, so slices much shorter than 20 minutes waste time.

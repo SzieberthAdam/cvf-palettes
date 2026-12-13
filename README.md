@@ -21,6 +21,7 @@ This repository is a clean restart of the 2021–2023 work in [SzieberthAdam/cvd
 Only material that the method needs is carried over, and every step is re-derived, verified and documented.
 See [docs/legacy.md](docs/legacy.md) for how the old repository maps onto this one.
 The state of the work and the next steps are in [HANDOFF.md](HANDOFF.md).
+For the method without formulas, read [docs/plain-words.md](docs/plain-words.md).
 
 ## Pipeline
 
