@@ -52,14 +52,12 @@ def spaces(sizes) -> dict[int, int]:
 
 def size_state(out: pathlib.Path, n: int) -> dict:
     """kind (exact, proven, proving, local or new), best, progress of a proof, and the work saved (``cvf.COUNTS``)."""
-    opt = out / f"cvf{n:02d}.optima.json"
     bfp = out / f"cvf{n:02d}.bruteforce.json"
     if n <= 3:
         return {"kind": "exact"}
-    if not opt.exists():
+    data, optima = cvf._read(cvf.optima_path(out, n))
+    if not optima:
         return {"kind": "new"}
-    data = json.loads(opt.read_text(encoding="utf-8"))
-    optima = data["optima"]
     st = {"kind": "local", "best": max(o["minimum"] for o in optima), "optima": len(optima),
           **{k: data[k] for k in cvf.COUNTS if k in data}}
     top = max(optima, key=lambda o: o["minimum"])
@@ -77,7 +75,7 @@ def size_state(out: pathlib.Path, n: int) -> dict:
 def _sizes(spec: str | None, out: pathlib.Path) -> list[int]:
     if spec:
         return cvf._parse_sizes(spec)
-    found = sorted(int(m[1]) for f in out.glob("cvf??.optima.json") if (m := re.match(r"cvf(\d\d)", f.name)))
+    found = sorted(int(m[1]) for f in out.glob("cvf??.optima.*") if (m := re.match(r"cvf(\d\d)\.optima\.(npz|json)$", f.name)))
     return sorted({2, 3, *found})
 
 
@@ -148,7 +146,7 @@ def auto(out: pathlib.Path, sizes: list[int], until: float, slice_minutes=20.0, 
         def publish(optima, n=n):
             cvf.publish_level(out, n, optima, ratio, limit, at_least, log)
 
-        optima = cvf.search(n, seconds, state=out / f"cvf{n:02d}.optima.json", log=log, workers=workers,
+        optima = cvf.search(n, seconds, state=cvf.optima_path(out, n), log=log, workers=workers,
                             on_better=publish)
         spent[n] += (time.time() - t) / 60
         top = optima[0]["minimum"] if optima else 0.0

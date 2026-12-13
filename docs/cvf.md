@@ -66,7 +66,9 @@ From N = 4 the search is a local search on the GPU, restarted many times: half o
   The log says when a step is cut off.
   `-nr` turns the check off; the search without it is tagged `local-search-v1` in git.
 
-Every local optimum and variant is saved in `data/cvf/cvfNN.optima.json`, so a later run continues where the last one stopped.
+Every local optimum and variant is saved in `data/cvf/cvfNN.optima.npz`, so a later run continues where the last one stopped.
+The file is binary (NumPy `.npz`): the colours of every palette as bytes, its quality, its marks (pair moves, fine check, exhaustive search) as bits, and the counts as a short JSON string.
+It is a quarter to a fifth of the JSON used before 2026-12-13 (113 MB of optima became 25.6 MB); an old `cvfNN.optima.json` is still read when there is no `.npz`, and the next save writes the `.npz`.
 The optima files and the progress files of the exhaustive search (`cvfNN.bruteforce.json`) are kept locally, not in git (`.gitignore`): they are the working state of the search, and the palettes published from them are in `data/cvf/cvfNN/`.
 The optima file also sums the work done on the size over every run: local searches, pair-move descents, fine checks and minutes of local search.
 A saved palette that has had pair moves is marked `"polished": true`, one that has had the whole fine check `"refined": true`.

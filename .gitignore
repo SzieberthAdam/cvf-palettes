@@ -10,5 +10,6 @@ work/
 *.bak.*
 
 # search state: the optima and the progress of the exhaustive searches, kept locally
+data/cvf/*.optima.npz
 data/cvf/*.optima.json
 data/cvf/*.bruteforce.json

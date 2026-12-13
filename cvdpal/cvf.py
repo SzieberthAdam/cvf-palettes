@@ -527,18 +527,53 @@ def exact3(problem: Problem) -> dict:
 
 
 # --------------------------------------------------------------------------
-# State: every local optimum found, saved as JSON
+# State: every local optimum found, saved in binary (NumPy .npz)
 
 
 def _hexes(pal):
     return [pio.hexstr(c, prefix="") for c in pal]
 
 
-def load_state(path) -> dict:
+#: The marks an optimum can carry, one bit each in the saved ``flags``.
+FLAGS = ("polished", "refined", "bruteforce")
+
+
+def optima_path(out, n: int) -> pathlib.Path:
+    """Where the optima of size ``n`` are saved."""
+    return pathlib.Path(out) / f"cvf{n:02d}.optima.npz"
+
+
+def _json_twin(p: pathlib.Path) -> pathlib.Path:
+    return p.with_suffix(".json")  # cvfNN.optima.npz -> cvfNN.optima.json, the format before 2026-12-13
+
+
+def _read(path):
+    """``(meta, optima)`` of an optima file, or ``({}, [])``; reads the old JSON format if there is no .npz."""
     p = pathlib.Path(path)
+    if p.suffix == ".npz" and not p.exists() and _json_twin(p).exists():
+        p = _json_twin(p)
     if not p.exists():
-        return {}
-    return {tuple(s["hex"]): s for s in json.loads(p.read_text(encoding="utf-8"))["optima"]}
+        return {}, []
+    if p.suffix == ".json":
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return {k: v for k, v in data.items() if k != "optima"}, data["optima"]
+    with np.load(p, allow_pickle=False) as z:
+        meta = json.loads(str(z["meta"]))
+        rgb, mins, flags = z["rgb"], z["minimum"], z["flags"]
+    hexes = [[f"{r:02x}{g:02x}{b:02x}" for r, g, b in pal] for pal in rgb.tolist()]
+    optima = []
+    for h, m, f in zip(hexes, mins.tolist(), flags.tolist()):
+        s = {"hex": h, "minimum": m}
+        for bit, name in enumerate(FLAGS):
+            if f >> bit & 1:
+                s[name] = True
+        optima.append(s)
+    return meta, optima
+
+
+def load_state(path) -> dict:
+    """The saved optima as ``{hex tuple: {"hex", "minimum", marks}}``; empty if there are none."""
+    return {tuple(s["hex"]): s for s in _read(path)[1]}
 
 
 #: The work done on a size, summed over every run and saved with its optima: local searches (one per start),
@@ -549,21 +584,34 @@ COUNTS = ("runs", "polished", "fine_checks", "minutes")
 def load_counts(path) -> dict:
     """The work saved with the optima (``COUNTS``); an empty dict for a file that has none."""
     p = pathlib.Path(path)
-    if not p.exists():
-        return {}
-    data = json.loads(p.read_text(encoding="utf-8"))
-    return {k: data[k] for k in COUNTS if k in data}
+    if p.suffix == ".npz" and p.exists():
+        with np.load(p, allow_pickle=False) as z:
+            meta = json.loads(str(z["meta"]))
+    else:
+        meta = _read(p)[0]
+    return {k: meta[k] for k in COUNTS if k in meta}
 
 
 def save_state(path, n, found: dict, counts: dict | None = None) -> None:
-    """Write the optima; ``counts`` (``COUNTS``) replace the saved ones, which are kept otherwise."""
+    """Write the optima, best first; ``counts`` (``COUNTS``) replace the saved ones, which are kept otherwise.
+
+    The file holds ``rgb`` (uint8, palettes x colours x 3), ``minimum`` (float64), ``flags`` (uint8, one bit per
+    mark of ``FLAGS``) and ``meta``, a JSON string with the size, the visions and the counts: a quarter to a fifth
+    of the JSON of before.
+    """
+    p = pathlib.Path(path)
     if counts is None:
-        counts = load_counts(path)
-    data = {"n": n, "visions": list(VISIONS), **counts,
-            "optima": sorted(found.values(), key=lambda s: s["minimum"], reverse=True)}
-    tmp = pathlib.Path(str(path) + ".tmp")
-    tmp.write_text(json.dumps(data, indent=0) + "\n", encoding="utf-8", newline="\n")
-    tmp.replace(path)
+        counts = load_counts(p)
+    optima = sorted(found.values(), key=lambda s: s["minimum"], reverse=True)
+    rgb = np.array([[[int(h[i : i + 2], 16) for i in (0, 2, 4)] for h in s["hex"]] for s in optima],
+                   np.uint8).reshape(len(optima), len(optima[0]["hex"]) if optima else n, 3)
+    mins = np.array([s["minimum"] for s in optima], np.float64)
+    flags = np.array([sum(1 << b for b, name in enumerate(FLAGS) if s.get(name)) for s in optima], np.uint8)
+    meta = json.dumps({"n": n, "visions": list(VISIONS), **counts})
+    tmp = p.with_name(p.name + ".tmp")
+    with open(tmp, "wb") as f:
+        np.savez(f, rgb=rgb, minimum=mins, flags=flags, meta=np.array(meta))
+    tmp.replace(p)
 
 
 _WORKER = None
@@ -1155,7 +1203,7 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     log = make_log()
     for n in _parse_sizes(args.sizes):
-        state = out / f"cvf{n:02d}.optima.json"
+        state = optima_path(out, n)
 
         def publish(optima, n=n):
             """Write the level."""
