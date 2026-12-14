@@ -180,6 +180,8 @@ def main(argv=None) -> int:
                          help="e.g. 7-16 (default: every size with a local search only, not exact, proven or under proof)")
     ap_auto.add_argument("-s", "--slice", type=float, default=20.0, help="minutes per slice (default 20)")
     ap_auto.add_argument("-w", "--workers", type=int, default=6, help="processes that feed the GPU (default 6)")
+    ap_auto.add_argument("-ld", "--load", type=float, default=100,
+                         help="percent of the time to compute, e.g. 50 for a cooler and quieter machine (default 100)")
     ap_auto.add_argument("-r", "--ratio", type=float, default=0.9, help="assortment: fraction of the best (default 0.9)")
     args = ap.parse_args(argv)
     out = pathlib.Path(args.out)
@@ -188,6 +190,7 @@ def main(argv=None) -> int:
         status(out, _sizes(args.sizes, out))
         return 0
     until = deadline(args.time)
+    cvf.set_load(args.load)
     sizes = _sizes(args.sizes, out)
     if not args.sizes:
         sizes = [n for n in sizes if size_state(out, n)["kind"] == "local"]

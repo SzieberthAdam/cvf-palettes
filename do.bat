@@ -3,6 +3,7 @@ rem CVF palettes: the everyday commands.  "do.bat" alone prints the help.
 rem
 rem   do.bat status [SIZES]             how far each size has got
 rem   do.bat auto TIME [SIZES]          a working time spread over the collection: 5h, 90m, 1h30m or until 07:00
+rem   do.bat night TIME [SIZES]         the same, slower and quieter: fewer workers, half the time computing
 rem   do.bat search SIZES MINUTES       local search on the given sizes, MINUTES each
 rem   do.bat prove SIZE [MINUTES]       start or continue the all-check (exhaustive search) of one size
 rem   do.bat write SIZES                write the palette files from the saved optima, without searching
@@ -17,6 +18,7 @@ if /i "%CMD%"=="help" goto help
 if /i "%CMD%"=="-h" goto help
 if /i "%CMD%"=="status" goto status
 if /i "%CMD%"=="auto" goto auto
+if /i "%CMD%"=="night" goto night
 if /i "%CMD%"=="search" goto search
 if /i "%CMD%"=="prove" goto prove
 if /i "%CMD%"=="write" goto write
@@ -33,6 +35,11 @@ goto end
 :auto
 if "%~2"=="" goto help
 python -m cvdpal.plan auto %2 %3 %4 %5 %6 %7 %8 %9
+goto end
+
+:night
+if "%~2"=="" goto help
+python -m cvdpal.plan auto %2 -w 3 -ld 50 %3 %4 %5 %6 %7 %8 %9
 goto end
 
 :search
@@ -73,6 +80,12 @@ echo       Without SIZES it takes every size that has a local search only, the
 echo       "x of y" sizes on the website, CVF07 to CVF16 today.  It works in slices
 echo       of 20 minutes (-s 30 for 30) and gives each slice to the size that needs
 echo       it most: the large sizes first, and more to a size that has just improved.
+echo.
+echo   do.bat night TIME [SIZES]
+echo       The same as auto, but cooler and quieter for the night: 3 worker processes
+echo       instead of 6, and every process pauses as long as it computes (-ld 50).
+echo         do.bat night 07:00      until seven in the morning
+echo       -ld 30 is quieter still, -w 2 -ld 50 too; any command takes -ld PERCENT.
 echo.
 echo   do.bat search SIZES MINUTES
 echo       Local search on the given sizes, MINUTES each, e.g.

@@ -158,6 +158,7 @@ class Problem:
         """Best replacement of one level's colour; None if none raises the key."""
         best = None
         for k in self.free:
+            _rest()
             score = self.cap(k, sel, {k})
             cand = np.argsort(score)[::-1][:top]
             cand = cand[score[cand] >= key[0] - 1e-3]
@@ -180,6 +181,7 @@ class Problem:
         f = self.free
         for a in range(len(f)):
             for b in range(a + 1, len(f)):
+                _rest()
                 k, l = f[a], f[b]
                 ca = self.cap(k, sel, {k, l})
                 cb = self.cap(l, sel, {k, l})
@@ -215,6 +217,7 @@ class Problem:
         while active.any():
             moved = np.zeros(len(sels), bool)
             for k in self.free:
+                _rest()
                 rows = np.flatnonzero(active)
                 others = [j for j in range(self.n) if j != k]
                 o = np.stack([self.labs[j][:, sels[rows, j]] for j in others], axis=2)  # (V, B, G, 3)
@@ -249,6 +252,7 @@ class Problem:
         out = []
         nv = self.visions.index("normal")
         for k in self.free:
+            _rest()
             score = self.cap(k, sel, {k})
             cand = np.flatnonzero(score >= floor)
             cand = cand[np.argsort(score[cand])[::-1]]
@@ -278,6 +282,7 @@ class Problem:
         f = self.free
         for a in range(len(f)):
             for b in range(len(f)):
+                _rest()
                 if a == b:
                     continue
                 k, l = f[a], f[b]
@@ -472,6 +477,7 @@ class Problem:
             cols = self.res[cb].take(ci)
             lb, lsel = -np.inf, None
             for s in range(0, len(ri), chunk):
+                _rest()
                 if not per_row and rc[s] <= lb:  # no row left can beat this combination's best
                     break
                 pb, arg = opencl.row_best(self.res[ra].take(ri[s : s + chunk]), cols, cc)
@@ -499,6 +505,7 @@ class Problem:
             k = enum[d]
             idx, cap = caps[k]
             for c, cv in zip(idx, cap):
+                _rest()
                 if cv < floor():
                     continue
                 x = self.labs[k][:, [int(c)]]
@@ -690,9 +697,40 @@ def _fit_workers(workers, problem, log, name) -> int:
     return min(workers, fit)
 
 
-def _init_worker(n):
-    global _WORKER
+#: The share of the time the search computes, 1.0 for full speed.  Below 1 every process pauses after each
+#: small step (a GPU call, a pair of levels) for as long as it takes to keep to that share, so the GPU and the
+#: processor run cooler and the fans quieter.  Set by ``-ld`` (percent).
+LOAD = 1.0
+_last_rest = 0.0
+
+
+def _rest():
+    """Pause for the share of the time beyond ``LOAD`` of the work since the last pause."""
+    global _last_rest
+    if LOAD >= 1:
+        return
+    now = time.time()
+    if _last_rest:
+        time.sleep(min((now - _last_rest) * (1 / LOAD - 1), 5.0))
+    _last_rest = time.time()
+
+
+def _rest_reset():
+    """A wait (for a batch, for input) is not work: the next pause counts from now."""
+    global _last_rest
+    _last_rest = time.time()
+
+
+def set_load(percent: float) -> None:
+    """``LOAD`` from a percentage, 5 to 100."""
+    global LOAD
+    LOAD = min(1.0, max(0.05, percent / 100))
+
+
+def _init_worker(n, load=1.0):
+    global _WORKER, LOAD
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is for the main process, which ends the pool
+    LOAD = load
     _WORKER = Problem(n)
 
 
@@ -847,7 +885,7 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
         # takes the finished batches between any two steps of its own, so
         # that the workers never wait for it.
         workers = _fit_workers(workers, p, log, f"CVF{n:02d}")
-        pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(n,)) if workers else None
+        pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(n, LOAD)) if workers else None
         pending = collections.deque()
 
         def service(block=False):
@@ -864,6 +902,7 @@ def search(n: int, seconds: float, state=None, seed=None, log=print, batch=256, 
                 while pending and (block or pending[0].ready()):
                     absorb(*pending.popleft().get())
                     block = False
+                    _rest_reset()  # the wait was not work
             if time.time() - last_save > 60:
                 report()
                 publish()
@@ -1038,7 +1077,7 @@ def bruteforce(n: int, seconds: float, state, ratio=0.9, log=print, workers=6, p
         done_w += w
 
     workers = _fit_workers(workers, p, log, f"CVF{n:02d}")
-    pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(n,)) if workers else None
+    pool = mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(n, LOAD)) if workers else None
     pending = collections.deque()
     stopped = None
     try:
@@ -1054,6 +1093,7 @@ def bruteforce(n: int, seconds: float, state, ratio=0.9, log=print, workers=6, p
                     t = todo.pop(0)
                     pending.append(pool.apply_async(_exhaust, (t, tasks[t], best, ratio, floor)))
                 absorb(*pending.popleft().get())
+                _rest_reset()  # the wait was not work
             now = time.time()
             if now - last_save > 60:
                 save()
@@ -1192,11 +1232,14 @@ def main(argv=None) -> int:
                     help="bruteforce: check every palette down to this dE2000 value, "
                          "for example the weakest palette shown (default: the ratio of the best)")
     ap.add_argument("-ws", "--write-only", action="store_true", help="do not search, write the saved optima")
+    ap.add_argument("-ld", "--load", type=float, default=100,
+                    help="percent of the time to compute, e.g. 50 for a cooler and quieter machine at night (default 100)")
     ap.add_argument("-w", "--workers", type=int, default=6,
                     help="processes that feed the GPU, 0 to search in this process only (default 6)")
     ap.add_argument("-nr", "--no-refine", action="store_true", help="no fine check of the best optima")
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args(argv)
+    set_load(args.load)
     if not opencl.available():
         print("warning: no OpenCL GPU, the search will be very slow", file=sys.stderr)
     out = pathlib.Path(args.out)
